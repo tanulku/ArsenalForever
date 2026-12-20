@@ -1,8 +1,8 @@
-# Arsenal Forever — 0.1.0-beta (2026-12-20)
+# Arsenal Forever — 1.0.0 (2026-12-20)
 
-## Initial Beta Feature List
+## Initial Release Feature List
 
-First standalone beta release bringing **Range Forever** (including latest battleground killing-blow, friendly-target, quest-object, and performance fixes) and **Nemesis Forever** together into one lightweight addon for **World of Warcraft Forever (`Interface: 16001`)**, alongside new World, Combat, and Hunter-only utilities.
+First standalone release bringing **Range Forever** (including latest battleground killing-blow, friendly-target, quest-object, and performance fixes) and **Nemesis Forever** together into one lightweight addon for **World of Warcraft Forever (`Interface: 16001`)**, alongside new World, Combat, and Hunter-only utilities.
 
 ### Combat
 - **Target Distance Counter:** Smooth whole-yard range readout above your character, above your target's nameplate, or both, with colour bands, outer long-range glow, optional `"yd"` suffix, and friendly player / NPC support (`issecretvalue`-safe, pet-spell isolated).

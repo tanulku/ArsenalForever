@@ -1,10 +1,10 @@
 # Arsenal Forever
 
-**Version:** `0.1.0-beta` (Initial Beta)  
+**Version:** `1.0.0` (Release)  
 **Target Client:** World of Warcraft Forever (`Interface: 16001`)  
 **Author:** tanulku  
 **License:** MIT (see [LICENSE](LICENSE))  
-**Status:** Beta — combines all features of **Range Forever** and **Nemesis Forever** into one standalone addon.
+**Status:** Release — combines all features of **Range Forever** and **Nemesis Forever** into one standalone addon.
 
 > **Upgrading from standalone addons?** Arsenal Forever uses its own folder and SavedVariables (`ArsenalForeverDB` / `ArsenalForeverCharDB`). If you previously ran `RangeForever` or `NemesisForever`, disable them in the AddOns list to prevent duplicate overlays and alerts (Arsenal Forever will print a reminder on login if either is still loaded).
 
@@ -105,9 +105,9 @@ Also registered in Blizzard's **AddOn Compartment** menu and **Options → AddOn
 
 ---
 
-## Beta Information & CurseForge Packaging
+## Release Information & CurseForge Packaging
 
-- **Channel:** Beta (`v0.1.0-beta`)
+- **Channel:** Release (`v1.0.0`)
 - **SavedVariables:** `ArsenalForeverDB` (account-wide, including `ArsenalForeverDB.nemesis`), `ArsenalForeverCharDB` (per character: ready-icon slots, mount trinkets, item locks).
 - **Packaging:** Configured via `.pkgmeta` (`package-as: ArsenalForever`, `manual-changelog: CHANGELOG.md`, ignoring `.github`) and `.github/workflows/release.yml` (`BigWigsMods/packager@v2` triggered on `v*` git tags).
 - **Known Forever `16001` API Limits:** Because WoW Forever ships Midnight-era secret-value rules (`issecretvalue`), `COMBAT_LOG_EVENT_UNFILTERED` and `C_DeathRecap` are never used; enemy identity/target/range reads degrade cleanly when the client hides values in restricted contexts.
@@ -118,8 +118,8 @@ Also registered in Blizzard's **AddOn Compartment** menu and **Options → AddOn
 
 See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 
-### `0.1.0-beta` (2026-12-20) — Initial Feature List
-- Standalone initial beta combining **Range Forever** (`v0.8.3-beta` + friendly-target, retried BG killing-blow, quest-object, and performance fixes) and **Nemesis Forever** (`v0.1.0`) under `ArsenalForeverDB` / `ArsenalForeverCharDB` (`/af`, `/arsenal`, `/nemesis`, `/nf`).
+### `1.0.0` (2026-12-20) — Initial Release
+- Standalone initial release combining **Range Forever** (`v0.8.3-beta` + friendly-target, retried BG killing-blow, quest-object, and performance fixes) and **Nemesis Forever** (`v0.1.0`) under `ArsenalForeverDB` / `ArsenalForeverCharDB` (`/af`, `/arsenal`, `/nemesis`, `/nf`).
 - **Combat:** Target distance counter, 10-slot **Spell Priority Icon**, compact **Cast Bar**, **Killing Blow Alert** (moved to **Combat**, with 5 BG scoreboard/NPC/dedupe/HK/seeding fixes), **Enemy Immunity Tracker** (`56 × 56` `FULLSCREEN_DIALOG` icon, reverse swipe & countdown `10 → 0`, green under `2 s`, 17 PvP buffs + secret-safe `BIG_DEFENSIVE` fallback, 6-preset **Test** button), and **Low-Health Execute Marker** (pulsing **Red Skull**, secret-safe curve, **Players**/**NPCs** toggles, **HP** `5%–50%`, live **Height** `−60..+100 px`, calibrated `0` baseline, **Test**).
 - **World:** **World Crystal** (herbs, ore, chests, quest objects), **Herb & Mineral Tracking** switcher (`2–10 s`, `/click ArsenalForeverTrackBtn`), **Mount Trinket Swap**, and **Standalone World Map** (`/af map`, independent from `M`, corner drag-resize `260–960 px`, **Opacity** `30%–100%`, live player/group pins & coords, **Reset**).
 - **Items:** **Fast Loot** (`Shift` bypass), **Item Lock** (`Alt+Right-click` padlock, auto-buyback, destroy guard), and **Vendor Restock** (confirmation popup with item/qty/price/total, **Best usable**, **Specialty Bags**, **Test Popup**).
