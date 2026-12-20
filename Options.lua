@@ -1,0 +1,1648 @@
+-- ArsenalForever - Unified settings window (/af, minimap Left-click, Options > AddOns > Arsenal Forever)
+-- Sleek dark-stone tab bar: Combat | World | Items | Nemesis (with top-right Ledger | Settings switch).
+
+local ADDON, ns = ...
+
+local O = {}
+ns.Options = O
+
+local SERIF = "Fonts\\MORPHEUS.TTF"
+local SANS = "Fonts\\FRIZQT__.TTF"
+local WHITE = "Interface\\Buttons\\WHITE8x8"
+
+local C = {
+  INK = { 0.14, 0.09, 0.04 },
+  INK_MUTED = { 0.36, 0.27, 0.19 },
+  PARCHMENT = { 0.90, 0.81, 0.61 },
+  PARCHMENT_EDGE = { 0.35, 0.23, 0.09 },
+  SECTION = { 0.13, 0.05, 0.05 },
+  TAB_BAR = { 0.09, 0.07, 0.07 },
+  TAB_ACTIVE = { 0.34, 0.08, 0.08 },
+  TAB_HOVER = { 0.20, 0.12, 0.10 },
+  TAB_TEXT = { 0.68, 0.61, 0.50 },
+  TAB_TEXT_HOVER = { 0.90, 0.84, 0.72 },
+  TAB_TEXT_ACTIVE = { 0.96, 0.84, 0.45 },
+  RULE = { 0.75, 0.16, 0.13 },
+  GOLD = { 0.91, 0.77, 0.36 },
+  LIGHT_TITLE = { 0.91, 0.83, 0.63 },
+  LIGHT_TEXT = { 0.85, 0.78, 0.63 },
+}
+
+local CHROME_LAYOUTS = { "ButtonFrameTemplateNoPortrait", "PortraitFrameTemplateMinimizable" }
+local PARCHMENT_ATLASES = { "QuestBG-Parchment", "QuestDetailsBackgrounds", "Professions-Recipe-Background" }
+
+local TAB_DEFS = {
+  { label = "Combat", w = 124 },
+  { label = "World", w = 114 },
+  { label = "Items", w = 114 },
+  { label = "Nemesis", w = 136 },
+}
+
+local TAB_KEYS = {
+  general = 1,
+  combat = 1,
+  world = 2,
+  items = 3,
+  extra = 3,
+  nemesis = 4,
+  ledger = 4,
+  nemesissettings = 4,
+  ["nemesis settings"] = 4,
+}
+
+local HAS_HUNTER = ns.Hunter and ns.Hunter:IsHunter() or false
+if HAS_HUNTER then
+  TAB_DEFS[#TAB_DEFS + 1] = { label = "Hunter", w = 112, align = "RIGHT" }
+  TAB_KEYS.hunter = #TAB_DEFS
+  TAB_KEYS.pet = #TAB_DEFS
+end
+
+local frame, selectTab, setNemView, nemTabBtn
+local currentTab = 1
+local nemView = "ledger"
+
+local function RefreshNemesisTab()
+  if not nemTabBtn then return end
+  local count = 0
+  if ns.Nemesis and ns.Nemesis.char and ns.Nemesis.Ledger then
+    count = ns.Nemesis.Ledger:Totals().enemies or 0
+  end
+  nemTabBtn:SetText(count > 0 and string.format("Nemesis (%d)", count) or "Nemesis")
+end
+
+---------------------------------------------------------------------------
+-- Cached parchment atlas lookup
+---------------------------------------------------------------------------
+local cachedAtlas
+local function FindParchmentAtlas()
+  if cachedAtlas ~= nil then return cachedAtlas or nil end
+  cachedAtlas = false
+  if C_Texture and C_Texture.GetAtlasInfo then
+    for _, name in ipairs(PARCHMENT_ATLASES) do
+      local ok, info = pcall(C_Texture.GetAtlasInfo, name)
+      if ok and info then
+        cachedAtlas = name
+        break
+      end
+    end
+  end
+  return cachedAtlas or nil
+end
+
+---------------------------------------------------------------------------
+-- Small widget helpers
+---------------------------------------------------------------------------
+local function Text(parent, size, color, serif, justify)
+  local fs = parent:CreateFontString(nil, "OVERLAY")
+  fs:SetFont(serif and SERIF or SANS, size, "")
+  fs:SetTextColor(color[1], color[2], color[3])
+  fs:SetShadowOffset(0, 0)
+  fs:SetJustifyH(justify or "LEFT")
+  return fs
+end
+
+local function Rule(parent, color, alpha, height)
+  local t = parent:CreateTexture(nil, "ARTWORK")
+  t:SetColorTexture(color[1], color[2], color[3], alpha or 0.6)
+  if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(true) end
+  if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
+  local h = height or 1
+  if PixelUtil and PixelUtil.SetHeight then
+    PixelUtil.SetHeight(t, h, h)
+  else
+    t:SetHeight(h)
+  end
+  return t
+end
+
+local function Window(f)
+  local bg = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+  bg:SetPoint("TOPLEFT", 3, -3)
+  bg:SetPoint("BOTTOMRIGHT", -3, 3)
+  bg:SetColorTexture(0.07, 0.06, 0.06, 0.97)
+  local rock = f:CreateTexture(nil, "BACKGROUND", nil, -7)
+  rock:SetAllPoints(bg)
+  rock:SetTexture("Interface\\FrameGeneral\\UI-Background-Rock", "REPEAT", "REPEAT")
+  rock:SetHorizTile(true)
+  rock:SetVertTile(true)
+  rock:SetVertexColor(0.42, 0.38, 0.38, 0.6)
+
+  local applied = false
+  if NineSliceUtil and NineSliceUtil.ApplyLayoutByName then
+    local ok, border = pcall(CreateFrame, "Frame", nil, f, "NineSlicePanelTemplate")
+    if ok and border then
+      border:SetAllPoints()
+      border:SetFrameLevel(f:GetFrameLevel() + 20)
+      for _, layout in ipairs(CHROME_LAYOUTS) do
+        if pcall(NineSliceUtil.ApplyLayoutByName, border, layout) then
+          applied = true
+          break
+        end
+      end
+      if not applied then border:Hide() end
+    end
+  end
+  if not applied then
+    f:SetBackdrop({ edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", edgeSize = 24,
+      insets = { left = 6, right = 6, top = 6, bottom = 6 } })
+    f:SetBackdropBorderColor(0.6, 0.58, 0.55, 1)
+  end
+  f.inset = applied and { top = 26, side = 8, bottom = 8 } or { top = 26, side = 10, bottom = 10 }
+
+  local titleLayer = CreateFrame("Frame", nil, f)
+  titleLayer:SetAllPoints()
+  titleLayer:SetFrameLevel(f:GetFrameLevel() + 25)
+  local title = Text(titleLayer, 12, C.LIGHT_TITLE, false, "CENTER")
+  title:SetPoint("TOP", 0, applied and -5 or -9)
+  title:SetText("Arsenal Forever")
+
+  local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+  close:SetFrameLevel(f:GetFrameLevel() + 30)
+  close:SetPoint("TOPRIGHT", applied and 1 or -4, applied and 0 or -4)
+  close:SetScript("OnClick", function() f:Hide() end)
+end
+
+local function EdgeShade(parent, point, size, vertical, flip, alpha)
+  local c = C.PARCHMENT_EDGE
+  local t = parent:CreateTexture(nil, "BACKGROUND", nil, 2)
+  t:SetTexture(WHITE)
+  if vertical then
+    t:SetPoint(point .. "LEFT")
+    t:SetPoint(point .. "RIGHT")
+    t:SetHeight(size)
+  else
+    t:SetPoint("TOP" .. point)
+    t:SetPoint("BOTTOM" .. point)
+    t:SetWidth(size)
+  end
+  local dark, clear = CreateColor(c[1], c[2], c[3], alpha), CreateColor(c[1], c[2], c[3], 0)
+  local ok = pcall(t.SetGradient, t, vertical and "VERTICAL" or "HORIZONTAL",
+    flip and dark or clear, flip and clear or dark)
+  if not ok then t:SetColorTexture(c[1], c[2], c[3], alpha * 0.4) end
+end
+
+local function Page(parent)
+  local f = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+  f:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
+    insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+  f:SetBackdropBorderColor(0.12, 0.09, 0.06, 1)
+  local page = CreateFrame("Frame", nil, f)
+  page:SetPoint("TOPLEFT", 3, -3)
+  page:SetPoint("BOTTOMRIGHT", -3, 3)
+  page:SetFrameLevel(math.max(0, f:GetFrameLevel()))
+  local base = page:CreateTexture(nil, "BACKGROUND", nil, 0)
+  base:SetAllPoints()
+  base:SetColorTexture(C.PARCHMENT[1], C.PARCHMENT[2], C.PARCHMENT[3], 1)
+  local atlas = FindParchmentAtlas()
+  if atlas then
+    local art = page:CreateTexture(nil, "BACKGROUND", nil, 1)
+    art:SetAllPoints()
+    pcall(art.SetAtlas, art, atlas)
+  end
+  EdgeShade(page, "TOP", 30, true, false, 0.55)
+  EdgeShade(page, "BOTTOM", 30, true, true, 0.55)
+  EdgeShade(page, "LEFT", 34, false, true, 0.6)
+  EdgeShade(page, "RIGHT", 34, false, false, 0.6)
+  return f
+end
+
+local function Section(parent, bgColor)
+  local f = CreateFrame("Frame", nil, parent)
+  local bg = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+  bg:SetAllPoints()
+  local c = bgColor or C.SECTION
+  bg:SetColorTexture(c[1], c[2], c[3], 0.94)
+  local top = Rule(f, C.RULE, 0.7)
+  top:SetPoint("TOPLEFT")
+  top:SetPoint("TOPRIGHT")
+  local bottom = f:CreateTexture(nil, "ARTWORK")
+  bottom:SetColorTexture(0, 0, 0, 0.8)
+  bottom:SetPoint("BOTTOMLEFT")
+  bottom:SetPoint("BOTTOMRIGHT")
+  bottom:SetHeight(1)
+  return f
+end
+
+local function Heading(parent, text, x, y, width)
+  local h = Text(parent, 15, C.INK, true)
+  h:SetPoint("TOPLEFT", x, y)
+  h:SetText(text)
+  local r = Rule(parent, C.RULE, 0.55, 2)
+  if PixelUtil and PixelUtil.SetPoint then
+    PixelUtil.SetPoint(r, "TOPLEFT", h, "BOTTOMLEFT", 0, -3)
+    PixelUtil.SetWidth(r, width)
+  else
+    r:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -3)
+    r:SetWidth(width)
+  end
+  return h
+end
+
+local function Button(parent, text, w, onClick, h)
+  local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+  b:SetSize(w, h or 22)
+  b:SetText(text)
+  b:SetScript("OnClick", onClick)
+  return b
+end
+
+local function SleekTab(parent, label, w, onClick, showSep)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(w, 30)
+  b.active = false
+
+  b.bg = b:CreateTexture(nil, "BACKGROUND")
+  b.bg:SetAllPoints()
+  b.bg:SetColorTexture(C.TAB_ACTIVE[1], C.TAB_ACTIVE[2], C.TAB_ACTIVE[3], 0.95)
+  b.bg:Hide()
+
+  b.topLine = b:CreateTexture(nil, "BORDER")
+  b.topLine:SetHeight(1)
+  b.topLine:SetPoint("TOPLEFT")
+  b.topLine:SetPoint("TOPRIGHT")
+  b.topLine:SetColorTexture(C.GOLD[1], C.GOLD[2], C.GOLD[3], 0.4)
+  b.topLine:Hide()
+
+  b.bar = b:CreateTexture(nil, "OVERLAY")
+  b.bar:SetHeight(2)
+  b.bar:SetPoint("BOTTOMLEFT")
+  b.bar:SetPoint("BOTTOMRIGHT")
+  b.bar:SetColorTexture(C.GOLD[1], C.GOLD[2], C.GOLD[3], 1)
+  b.bar:Hide()
+
+  if showSep then
+    local sep = b:CreateTexture(nil, "ARTWORK")
+    sep:SetWidth(1)
+    sep:SetPoint("TOPLEFT", 0, -6)
+    sep:SetPoint("BOTTOMLEFT", 0, 6)
+    sep:SetColorTexture(1, 1, 1, 0.08)
+  end
+
+  b.label = Text(b, 12, C.TAB_TEXT, false, "CENTER")
+  b.label:SetPoint("CENTER", 0, 0)
+  b.label:SetText(label)
+
+  function b:SetText(t) self.label:SetText(t) end
+  function b:SetActive(on)
+    self.active = on and true or false
+    self.bg:SetShown(self.active)
+    self.topLine:SetShown(self.active)
+    self.bar:SetShown(self.active)
+    if self.active then
+      self.bg:SetColorTexture(C.TAB_ACTIVE[1], C.TAB_ACTIVE[2], C.TAB_ACTIVE[3], 0.95)
+      self.label:SetTextColor(C.TAB_TEXT_ACTIVE[1], C.TAB_TEXT_ACTIVE[2], C.TAB_TEXT_ACTIVE[3])
+    else
+      self.label:SetTextColor(C.TAB_TEXT[1], C.TAB_TEXT[2], C.TAB_TEXT[3])
+    end
+  end
+
+  b:SetScript("OnEnter", function(self)
+    if not self.active then
+      self.bg:SetColorTexture(C.TAB_HOVER[1], C.TAB_HOVER[2], C.TAB_HOVER[3], 0.65)
+      self.bg:Show()
+      self.label:SetTextColor(C.TAB_TEXT_HOVER[1], C.TAB_TEXT_HOVER[2], C.TAB_TEXT_HOVER[3])
+    end
+  end)
+  b:SetScript("OnLeave", function(self)
+    if not self.active then
+      self.bg:Hide()
+      self.label:SetTextColor(C.TAB_TEXT[1], C.TAB_TEXT[2], C.TAB_TEXT[3])
+    end
+  end)
+  b:SetScript("OnClick", onClick)
+  return b
+end
+
+local function AttachTooltip(widget, tip)
+  if not tip then return end
+  widget:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(tip, 1, 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  widget:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
+local function Set(key, value)
+  ns.db[key] = value
+  ns:ApplySettings()
+end
+
+local function Check(parent, label, key, tip)
+  local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+  cb:SetSize(24, 24)
+  cb.label = Text(cb, 12, C.INK)
+  cb.label:SetPoint("LEFT", cb, "RIGHT", 2, 0)
+  cb.label:SetText(label)
+  cb:SetScript("OnClick", function(self) Set(key, self:GetChecked() and true or false) end)
+  AttachTooltip(cb, tip)
+  function cb:Refresh() self:SetChecked(ns.db[key] and true or false) end
+  return cb
+end
+
+local function LightCheck(parent, label, key, tip)
+  local cb = Check(parent, label, key, tip)
+  cb.label:SetTextColor(C.LIGHT_TITLE[1], C.LIGHT_TITLE[2], C.LIGHT_TITLE[3])
+  return cb
+end
+
+local function NemCheck(parent, label, key, tip)
+  local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+  cb:SetSize(24, 24)
+  cb.label = Text(cb, 12, C.INK)
+  cb.label:SetPoint("LEFT", cb, "RIGHT", 2, 0)
+  cb.label:SetText(label)
+  cb:SetScript("OnClick", function(self)
+    if ns.Nemesis and ns.Nemesis.settings then
+      ns.Nemesis.settings[key] = self:GetChecked() and true or false
+      ns.Nemesis:Fire("SETTINGS_CHANGED")
+    end
+  end)
+  AttachTooltip(cb, tip)
+  function cb:Refresh()
+    local s = ns.Nemesis and ns.Nemesis.settings
+    self:SetChecked(s and s[key] and true or false)
+  end
+  return cb
+end
+
+local function NemStepper(parent, label, min, max, step, key, fmt, width)
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetSize(width or 310, 24)
+  local lbl = Text(f, 12, C.INK)
+  lbl:SetPoint("LEFT")
+  lbl:SetText(label)
+  local plus = Button(f, "+", 24)
+  plus:SetPoint("RIGHT")
+  local value = Text(f, 12, C.INK, false, "CENTER")
+  value:SetWidth(76)
+  value:SetPoint("RIGHT", plus, "LEFT", -6, 0)
+  local minus = Button(f, "-", 24)
+  minus:SetPoint("RIGHT", value, "LEFT", -6, 0)
+  function f:Refresh()
+    local s = ns.Nemesis and ns.Nemesis.settings
+    local v = s and s[key] or min
+    value:SetText(string.format(fmt or "%s", v))
+  end
+  local function Bump(d)
+    local s = ns.Nemesis and ns.Nemesis.settings
+    if not s then return end
+    local v = math.max(min, math.min(max, (s[key] or min) + d))
+    v = math.floor(v / step + 0.5) * step
+    s[key] = v
+    ns.Nemesis:Fire("SETTINGS_CHANGED")
+    f:Refresh()
+  end
+  minus:SetScript("OnClick", function() Bump(-step) end)
+  plus:SetScript("OnClick", function() Bump(step) end)
+  return f
+end
+
+local STEPPER_W, STEPPER_VALUE_W = 290, 90
+local STEPPER_CTRL_W = 24 + 6 + STEPPER_VALUE_W + 6 + 24
+
+local function SizeStepper(parent)
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetSize(STEPPER_W, 24)
+  local label = Text(f, 12, C.INK)
+  label:SetPoint("LEFT")
+  label:SetText("Size")
+  local plus = Button(f, "+", 24)
+  plus:SetPoint("RIGHT")
+  local value = Text(f, 12, C.INK, false, "CENTER")
+  value:SetWidth(STEPPER_VALUE_W)
+  value:SetPoint("RIGHT", plus, "LEFT", -6, 0)
+  local minus = Button(f, "-", 24)
+  minus:SetPoint("RIGHT", value, "LEFT", -6, 0)
+  function f:Refresh() value:SetText(string.format("%d%%", math.floor(ns.db.scale * 100 + 0.5))) end
+  local function Bump(d)
+    local v = math.floor((ns.db.scale + d) * 10 + 0.5) / 10
+    Set("scale", math.max(0.6, math.min(2.0, v)))
+    f:Refresh()
+  end
+  minus:SetScript("OnClick", function() Bump(-0.1) end)
+  plus:SetScript("OnClick", function() Bump(0.1) end)
+  return f
+end
+
+local function PlaceStepper(parent)
+  local places = ns.Display.PLACES
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetSize(STEPPER_W, 24)
+  f:EnableMouse(true)
+  local label = Text(f, 12, C.INK)
+  label:SetPoint("LEFT")
+  label:SetText("Place")
+  local nextB = Button(f, ">", 24)
+  nextB:SetPoint("RIGHT")
+  local value = Text(f, 12, C.INK, false, "CENTER")
+  value:SetWidth(STEPPER_VALUE_W)
+  value:SetPoint("RIGHT", nextB, "LEFT", -6, 0)
+  local prevB = Button(f, "<", 24)
+  prevB:SetPoint("RIGHT", value, "LEFT", -6, 0)
+  local function Index()
+    for i, p in ipairs(places) do
+      if p.key == ns.db.attach then return i end
+    end
+    return 1
+  end
+  function f:Refresh() value:SetText(places[Index()].label) end
+  local function Step(d)
+    Set("attach", places[(Index() - 1 + d) % #places + 1].key)
+    f:Refresh()
+    if f.onChange then f.onChange() end
+  end
+  prevB:SetScript("OnClick", function() Step(-1) end)
+  nextB:SetScript("OnClick", function() Step(1) end)
+  AttachTooltip(f, "Where the counter shows: above you, above your target's nameplate, or both. The nameplate counter needs enemy nameplates on. While your target has no nameplate, for example beyond nameplate range, the counter shows above you.")
+  return f
+end
+
+local PING_AGAIN = { 2, 5, 10, 15, 30, 60, 120, 300 }
+local function PingStepper(parent)
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetSize(STEPPER_W + 70, 24)
+  f:EnableMouse(true)
+  local label = Text(f, 12, C.INK)
+  label:SetPoint("LEFT")
+  label:SetText("Same object pings again after")
+  local plus = Button(f, "+", 24)
+  plus:SetPoint("RIGHT")
+  local value = Text(f, 12, C.INK, false, "CENTER")
+  value:SetWidth(STEPPER_VALUE_W)
+  value:SetPoint("RIGHT", plus, "LEFT", -6, 0)
+  local minus = Button(f, "-", 24)
+  minus:SetPoint("RIGHT", value, "LEFT", -6, 0)
+  local function Index()
+    local v = ns.db.worldPingAgain or PING_AGAIN[1]
+    for i, s in ipairs(PING_AGAIN) do
+      if s >= v then return i end
+    end
+    return #PING_AGAIN
+  end
+  function f:Refresh()
+    local s = PING_AGAIN[Index()]
+    value:SetText(s < 60 and (s .. " s") or ((s / 60) .. " min"))
+    local on = ns.db.worldSound
+    minus:SetEnabled(on)
+    plus:SetEnabled(on)
+    f:SetAlpha(on and 1 or 0.45)
+  end
+  local function Step(d)
+    local i = math.max(1, math.min(#PING_AGAIN, Index() + d))
+    Set("worldPingAgain", PING_AGAIN[i])
+    f:Refresh()
+  end
+  minus:SetScript("OnClick", function() Step(-1) end)
+  plus:SetScript("OnClick", function() Step(1) end)
+  AttachTooltip(f, "How long before the same object can ping again. Walking away and back sooner stays quiet; other objects still ping.")
+  return f
+end
+
+local function TrackIntervalStepper(parent)
+  local list = (ns.TrackSwap and ns.TrackSwap.INTERVALS) or { 2, 3, 4, 5, 6, 8, 10 }
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetSize(250, 24)
+  f:EnableMouse(true)
+  local label = Text(f, 12, C.INK)
+  label:SetPoint("LEFT")
+  label:SetText("Swap every")
+  local plus = Button(f, "+", 24)
+  plus:SetPoint("RIGHT")
+  local value = Text(f, 12, C.INK, false, "CENTER")
+  value:SetWidth(60)
+  value:SetPoint("RIGHT", plus, "LEFT", -6, 0)
+  local minus = Button(f, "-", 24)
+  minus:SetPoint("RIGHT", value, "LEFT", -6, 0)
+  local function Index()
+    local v = ns.db.trackSwapInterval or 3
+    for i, s in ipairs(list) do
+      if s >= v then return i end
+    end
+    return #list
+  end
+  function f:Refresh()
+    value:SetText(list[Index()] .. " s")
+    local on = ns.db.trackSwap and true or false
+    minus:SetEnabled(on)
+    plus:SetEnabled(on)
+    f:SetAlpha(on and 1 or 0.45)
+  end
+  local function Step(d)
+    local i = math.max(1, math.min(#list, Index() + d))
+    Set("trackSwapInterval", list[i])
+    f:Refresh()
+    if f.onChange then f.onChange() end
+  end
+  minus:SetScript("OnClick", function() Step(-1) end)
+  plus:SetScript("OnClick", function() Step(1) end)
+  AttachTooltip(f, "Seconds between Find Herbs and Find Minerals swaps. 2–3 seconds gives the best balance while riding.")
+  return f
+end
+
+local function HeightStepper(parent)
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetSize(STEPPER_W, 24)
+  f:EnableMouse(true)
+  local label = Text(f, 12, C.INK)
+  label:SetPoint("LEFT")
+  label:SetText("Height above enemy")
+  local plus = Button(f, "+", 24)
+  plus:SetPoint("RIGHT")
+  local value = Text(f, 12, C.INK, false, "CENTER")
+  value:SetWidth(STEPPER_VALUE_W)
+  value:SetPoint("RIGHT", plus, "LEFT", -6, 0)
+  local minus = Button(f, "-", 24)
+  minus:SetPoint("RIGHT", value, "LEFT", -6, 0)
+  function f:Refresh()
+    local on = ns.db.attach ~= "character"
+    value:SetText(string.format("%+d", ns.db.plateY))
+    minus:SetEnabled(on)
+    plus:SetEnabled(on)
+    f:SetAlpha(on and 1 or 0.45)
+  end
+  local function Bump(d)
+    Set("plateY", math.max(-60, math.min(100, ns.db.plateY + d)))
+    f:Refresh()
+  end
+  minus:SetScript("OnClick", function() Bump(-5) end)
+  plus:SetScript("OnClick", function() Bump(5) end)
+  AttachTooltip(f, "Moves the counter above your target's nameplate up (+) or down (-). Used by the Above enemy and Both places.")
+  return f
+end
+
+local SLOT, SLOT_COLS, SLOT_BAR_W = 40, 5, 306
+local SLOT_GAP = (SLOT_BAR_W - SLOT_COLS * SLOT) / (SLOT_COLS - 1)
+local SLOT_ROW = SLOT + 32
+
+local function CursorSpell()
+  local kind, a, b, c = GetCursorInfo()
+  if kind ~= "spell" then return nil end
+  if type(c) == "number" then return c end
+  if type(a) == "number" and C_SpellBook and C_SpellBook.GetSpellBookItemInfo then
+    local item = C_SpellBook.GetSpellBookItemInfo(a, Enum.SpellBookSpellBank.Player)
+    if item and item.spellID then return item.spellID end
+  end
+  if type(b) == "number" then return b end
+end
+
+local function Pickup(id)
+  if C_Spell.PickupSpell then C_Spell.PickupSpell(id) elseif PickupSpell then PickupSpell(id) end
+end
+
+local function SlotBar(parent)
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetSize(SLOT_BAR_W, math.ceil(ns.Priority.MAX / SLOT_COLS) * SLOT_ROW - 4)
+  f.slots = {}
+  local dragFrom
+
+  local function Drop(i)
+    local id = CursorSpell()
+    if not id then return end
+    if dragFrom and dragFrom ~= i then
+      ns.Priority:Swap(dragFrom, i)
+    elseif not dragFrom then
+      ns.Priority:Set(i, id)
+    end
+    dragFrom = nil
+    ns.Priority:Touched()
+    ClearCursor()
+    f:Refresh()
+  end
+
+  for i = 1, ns.Priority.MAX do
+    local b = CreateFrame("Button", nil, f)
+    b:SetSize(SLOT, SLOT)
+    b:SetPoint("TOPLEFT", (i - 1) % SLOT_COLS * (SLOT + SLOT_GAP), -math.floor((i - 1) / SLOT_COLS) * SLOT_ROW)
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:RegisterForDrag("LeftButton")
+    local bg = b:CreateTexture(nil, "OVERLAY")
+    bg:SetTexture("Interface\\Buttons\\UI-Quickslot2")
+    local pad = math.floor(SLOT * 11 / 40 + 0.5)
+    bg:SetPoint("TOPLEFT", -pad, pad)
+    bg:SetPoint("BOTTOMRIGHT", pad, -pad)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetPoint("TOPLEFT", 3, -3)
+    b.icon:SetPoint("BOTTOMRIGHT", -3, 3)
+    b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b.num = Text(b, 12, C.INK, false, "CENTER")
+    b.num:SetPoint("TOP", b, "BOTTOM", 0, -2)
+    b.num:SetText(i)
+
+    b:SetScript("OnReceiveDrag", function() Drop(i) end)
+    b:SetScript("OnClick", function(_, btn)
+      if btn == "RightButton" then
+        ns.Priority:Clear(i)
+        ns.Priority:Touched()
+        f:Refresh()
+      elseif GetCursorInfo() then
+        Drop(i)
+      end
+    end)
+    b:SetScript("OnDragStart", function()
+      local id = ns.Priority:SpellID(ns.Priority:Get(i))
+      if not id then return end
+      Pickup(id)
+      if GetCursorInfo() then dragFrom = i end
+    end)
+    b:SetScript("OnEnter", function(self)
+      local id = ns.Priority:SpellID(ns.Priority:Get(i))
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      if id then
+        GameTooltip:SetSpellByID(id)
+        GameTooltip:AddLine("Right-click to clear. Drag onto another slot to swap.", 0.6, 0.6, 0.6, true)
+      else
+        GameTooltip:SetText("Empty slot " .. i, 1, 1, 1)
+        GameTooltip:AddLine("Drag a spell here from your spellbook or action bars.", 0.8, 0.8, 0.8, true)
+      end
+      GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    f.slots[i] = b
+  end
+
+  -- Only listen to CURSOR_CHANGED while the Combat tab is actually visible.
+  f:SetScript("OnShow", function(self)
+    self:RegisterEvent("CURSOR_CHANGED")
+  end)
+  f:SetScript("OnHide", function(self)
+    self:UnregisterEvent("CURSOR_CHANGED")
+    dragFrom = nil
+  end)
+  f:SetScript("OnEvent", function()
+    if dragFrom and not GetCursorInfo() then dragFrom = nil end
+  end)
+
+  function f:Refresh()
+    for i, b in ipairs(self.slots) do
+      local id = ns.Priority:SpellID(ns.Priority:Get(i))
+      b.icon:SetTexture(id and C_Spell.GetSpellTexture(id) or nil)
+      b.icon:SetShown(id ~= nil)
+    end
+  end
+  return f
+end
+
+local function TrinketSlot(parent, slot, label)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(SLOT, SLOT)
+  b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  local bg = b:CreateTexture(nil, "OVERLAY")
+  bg:SetTexture("Interface\\Buttons\\UI-Quickslot2")
+  local pad = math.floor(SLOT * 11 / 40 + 0.5)
+  bg:SetPoint("TOPLEFT", -pad, pad)
+  bg:SetPoint("BOTTOMRIGHT", pad, -pad)
+  b.icon = b:CreateTexture(nil, "ARTWORK")
+  b.icon:SetPoint("TOPLEFT", 3, -3)
+  b.icon:SetPoint("BOTTOMRIGHT", -3, 3)
+  b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+  b.label = Text(b, 12, C.INK)
+  b.label:SetPoint("LEFT", b, "RIGHT", 10, 0)
+  b.label:SetText(label)
+
+  local function Drop()
+    local kind, id = GetCursorInfo()
+    if kind ~= "item" then return end
+    if not ns.MountSwap.IsTrinket(id) then
+      ns.Print("only trinkets go in the mount slots.")
+      return
+    end
+    ClearCursor()
+    ns.MountSwap:Set(slot, id)
+    b:Refresh()
+  end
+  b:SetScript("OnReceiveDrag", Drop)
+  b:SetScript("OnClick", function(_, btn)
+    if btn == "RightButton" then
+      ns.MountSwap:Set(slot, nil)
+      b:Refresh()
+    elseif GetCursorInfo() then
+      Drop()
+    end
+  end)
+  b:SetScript("OnEnter", function(self)
+    local id = ns.MountSwap:Get(slot)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    if id then
+      GameTooltip:SetItemByID(id)
+      GameTooltip:AddLine("Right-click to clear.", 0.6, 0.6, 0.6, true)
+    else
+      GameTooltip:SetText(label, 1, 1, 1)
+      GameTooltip:AddLine("Drag a trinket here from your bags or character window. Empty: this slot is left alone.", 0.8, 0.8, 0.8, true)
+    end
+    GameTooltip:Show()
+  end)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  function b:Refresh()
+    local icon = ns.MountSwap.Icon(ns.MountSwap:Get(slot))
+    self.icon:SetTexture(icon)
+    self.icon:SetShown(icon ~= nil)
+  end
+  return b
+end
+
+---------------------------------------------------------------------------
+-- Tab helpers
+---------------------------------------------------------------------------
+local function ResolveTab(tabKey)
+  if type(tabKey) == "number" then
+    return math.max(1, math.min(#TAB_DEFS, tabKey))
+  elseif type(tabKey) == "string" then
+    return TAB_KEYS[tabKey:lower()] or currentTab
+  end
+  return currentTab
+end
+
+local function WantsNemesisSettings(tabKey)
+  if type(tabKey) ~= "string" then return false end
+  local k = tabKey:lower()
+  return k == "nemesissettings" or k == "nemesis settings"
+end
+
+local function IsNemesisKey(tabKey)
+  if type(tabKey) == "number" then return tabKey == 4 end
+  if type(tabKey) ~= "string" then return false end
+  local k = tabKey:lower()
+  return k == "nemesis" or k == "ledger"
+end
+
+---------------------------------------------------------------------------
+-- The window
+---------------------------------------------------------------------------
+local function Build()
+  frame = CreateFrame("Frame", "ArsenalForeverOptions", UIParent, "BackdropTemplate")
+  frame:SetSize(740, 640)
+  frame:SetPoint("CENTER", 0, 20)
+  frame:SetFrameStrata("DIALOG")
+  frame:SetToplevel(true)
+  frame:SetClampedToScreen(true)
+  frame:SetMovable(true)
+  frame:EnableMouse(true)
+  frame:RegisterForDrag("LeftButton")
+  frame:SetScript("OnDragStart", frame.StartMoving)
+  frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+  tinsert(UISpecialFrames, "ArsenalForeverOptions")
+  Window(frame)
+  local inset = frame.inset
+
+  -- Header band
+  local header = Section(frame, C.SECTION)
+  header:SetPoint("TOPLEFT", inset.side, -inset.top)
+  header:SetPoint("TOPRIGHT", -inset.side, -inset.top)
+  header:SetHeight(58)
+
+  local logo = header:CreateTexture(nil, "ARTWORK")
+  logo:SetTexture("Interface\\AddOns\\ArsenalForever\\Media\\minimap")
+  logo:SetSize(44, 44)
+  logo:SetPoint("LEFT", 10, 0)
+
+  local title = Text(header, 22, C.LIGHT_TITLE, true)
+  title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 10, -4)
+  title:SetText("ARSENAL FOREVER")
+
+  local sub = Text(header, 11, C.LIGHT_TEXT)
+  sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
+  sub:SetText("Combat HUD, world tools, items, and PvP rivalries.")
+
+  -- Sleek dark-stone tab bar: Combat | World | Items | Nemesis
+  local tabBar = Section(frame, C.TAB_BAR)
+  tabBar:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
+  tabBar:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, -4)
+  tabBar:SetHeight(34)
+
+  local pages = {}
+  local function NewPage()
+    local p = Page(frame)
+    p:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, -6)
+    p:SetPoint("BOTTOMRIGHT", -inset.side, inset.bottom)
+    p:Hide()
+    pages[#pages + 1] = p
+    return p
+  end
+
+  frame.controls = {}
+  local function Track(c) frame.controls[#frame.controls + 1] = c; return c end
+
+  local mini = Track(LightCheck(header, "Minimap button", "minimapButton",
+    "The Arsenal Forever button on the minimap. Hidden, open settings with /af or the ledger with /nemesis."))
+  mini:SetPoint("RIGHT", header, "RIGHT", -114, 0)
+
+  -------------------------------------------------------------------------
+  -- Tab 1: Combat
+  -------------------------------------------------------------------------
+  local combatPage = NewPage()
+
+  local h = Heading(combatPage, "When to Show Range", 18, -14, 318)
+  local friendly = Track(Check(combatPage, "Show on friendly targets", "friendly"))
+  friendly:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
+  local combat = Track(Check(combatPage, "Only in combat", "combatOnly",
+    "Show the counter only while you are in combat. The cast bar still shows."))
+  combat:SetPoint("TOPLEFT", friendly, "BOTTOMLEFT", 0, -2)
+
+  h = Heading(combatPage, "Range Display & HUD", 18, -102, 318)
+  local colors = Track(Check(combatPage, "Colours", "colors",
+    "Blue in melee range, red in the dead zone, green for your shots, gold for your longest shot only, grey beyond. Off: a white number."))
+  colors:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
+  local glow = Track(Check(combatPage, "Glow", "glow", "A soft glow behind the number, in its colour."))
+  glow:SetPoint("LEFT", colors, "LEFT", 160, 0)
+  local yd = Track(Check(combatPage, "Show \"yd\"", "showYd"))
+  yd:SetPoint("TOPLEFT", colors, "BOTTOMLEFT", 0, -2)
+  local cast = Track(Check(combatPage, "Cast bar", "castbar", "A small bar under your character while you cast or channel."))
+  cast:SetPoint("LEFT", yd, "LEFT", 160, 0)
+  local size = Track(SizeStepper(combatPage))
+  size:SetPoint("TOPLEFT", yd, "BOTTOMLEFT", 4, -6)
+
+  h = Heading(combatPage, "Range Position", 18, -222, 318)
+  local place = Track(PlaceStepper(combatPage))
+  place:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 4, -8)
+  local height = Track(HeightStepper(combatPage))
+  height:SetPoint("TOPLEFT", place, "BOTTOMLEFT", 0, -4)
+  place.onChange = function() height:Refresh() end
+  local unlock = Button(combatPage, "", STEPPER_W - STEPPER_CTRL_W - 8, function(self)
+    ns:ToggleUnlocked()
+    self:SetText(ns:IsUnlocked() and "Lock indicator" or "Unlock to move")
+  end)
+  unlock:SetPoint("TOPLEFT", height, "BOTTOMLEFT", 0, -8)
+  local reset = Button(combatPage, "Reset position", STEPPER_CTRL_W, function() ns:ResetPosition() end)
+  reset:SetPoint("TOPRIGHT", height, "BOTTOMRIGHT", 0, -8)
+
+  h = Heading(combatPage, "Spell Priority Icon", 374, -14, 326)
+  local showIcon = CreateFrame("CheckButton", nil, combatPage, "UICheckButtonTemplate")
+  showIcon:SetSize(24, 24)
+  showIcon:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
+  showIcon.label = Text(showIcon, 12, C.INK)
+  showIcon.label:SetPoint("LEFT", showIcon, "RIGHT", 2, 0)
+  showIcon.label:SetText("Show the ready icon")
+  showIcon:SetScript("OnClick", function(self) Set("icon", self:GetChecked() and "longest" or "off") end)
+  function showIcon:Refresh() self:SetChecked(ns.db.icon ~= "off") end
+  Track(showIcon)
+  local note = Text(combatPage, 11, C.INK_MUTED)
+  note:SetPoint("TOPLEFT", showIcon, "BOTTOMLEFT", 2, -4)
+  note:SetWidth(326)
+  note:SetSpacing(2)
+  note:SetText("Drag up to 10 spells from your spellbook or action bars. Shows the first usable spell in range (Slot 1 first). Drag slots to swap; right-click to clear.")
+  local bar = Track(SlotBar(combatPage))
+  bar:SetPoint("TOPLEFT", note, "BOTTOMLEFT", 2, -20)
+  local slotBtnW = (SLOT_BAR_W - 8) / 2
+  local resetSlots = Button(combatPage, "Reset slots", slotBtnW, function()
+    ns.Priority:Reset()
+    ArsenalForeverCharDB.slotsTouched = nil
+    bar:Refresh()
+  end)
+  resetSlots:SetPoint("TOPLEFT", unlock, "TOPLEFT", 356, 0)
+  local clearSlots = Button(combatPage, "Clear all", slotBtnW, function()
+    for i = 1, ns.Priority.MAX do ns.Priority:Clear(i) end
+    ns.Priority:Touched()
+    bar:Refresh()
+  end)
+  clearSlots:SetPoint("LEFT", resetSlots, "RIGHT", 8, 0)
+
+  h = Heading(combatPage, "Killing Blow Alert", 18, -346, 318)
+  local kill = Track(Check(combatPage, "Killing blow alert", "killAlert",
+    "A banner under your character when you land the killing blow on an enemy player."))
+  kill:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
+  local testKill = Button(combatPage, "Test", 74, function() ns.KillingBlow:Show(UnitName("player")) end)
+  testKill:SetPoint("LEFT", kill, "LEFT", 244, 0)
+  local killSound = Track(Check(combatPage, "Play Northshire bell", "killSound",
+    "Ring the Northshire Abbey bell with the alert."))
+  killSound:SetPoint("TOPLEFT", kill, "BOTTOMLEFT", 0, -4)
+
+  h = Heading(combatPage, "Enemy Immunity Tracker", 374, -346, 326)
+  local immuneCheck = Track(Check(combatPage, "Show immunity countdown", "enemyImmune",
+    "Shows a 56x56 icon with a reverse countdown and radial swipe when your target pops Divine Shield, Ice Block, BoP, LIP, Evasion, Deterrence, Shield Wall, Reflectors, or Grounding Totem. Shift+Drag or /af unlock to move."))
+  immuneCheck:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
+  local testImmune = Button(combatPage, "Test", 74, function()
+    if ns.Immunity then ns.Immunity:Test() end
+  end)
+  testImmune:SetPoint("LEFT", immuneCheck, "LEFT", 252, 0)
+  AttachTooltip(testImmune, "Preview the enemy immunity icon and reverse countdown (click again to cycle Divine Shield, Ice Block, BoP, Evasion, Deterrence, Shield Wall).")
+  local immuneNote = Text(combatPage, 11, C.INK_MUTED)
+  immuneNote:SetPoint("TOPLEFT", immuneCheck, "BOTTOMLEFT", 2, -4)
+  immuneNote:SetWidth(326)
+  immuneNote:SetSpacing(2)
+  immuneNote:SetText("Bubble, Ice Block, BoP, LIP, Evasion, Deterrence, Shield Wall & more.")
+
+  h = Heading(combatPage, "Low-Health Execute Marker", 18, -438, 682)
+  local execPlayers = Track(Check(combatPage, "Players", "execPlayers",
+    "Show the pulsing Red Skull above low-health enemy players. Uncheck both Players and NPCs to turn off (0% CPU)."))
+  execPlayers:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
+
+  local execNPCs = Track(Check(combatPage, "NPCs", "execNPCs",
+    "Show the pulsing Red Skull above low-health hostile NPCs and mobs. Uncheck both Players and NPCs to turn off (0% CPU)."))
+  execNPCs:SetPoint("LEFT", execPlayers, "LEFT", 84, 0)
+
+  local execPct = CreateFrame("Frame", nil, combatPage)
+  execPct:SetSize(152, 24)
+  execPct:SetPoint("LEFT", execPlayers, "LEFT", 178, 0)
+  execPct:EnableMouse(true)
+  local execPctLbl = Text(execPct, 12, C.INK)
+  execPctLbl:SetPoint("LEFT")
+  execPctLbl:SetText("HP")
+  local execPlus = Button(execPct, "+", 24)
+  execPlus:SetPoint("RIGHT")
+  local execVal = Text(execPct, 12, C.INK, false, "CENTER")
+  execVal:SetWidth(40)
+  execVal:SetPoint("RIGHT", execPlus, "LEFT", -6, 0)
+  local execMinus = Button(execPct, "-", 24)
+  execMinus:SetPoint("RIGHT", execVal, "LEFT", -6, 0)
+  function execPct:Refresh()
+    local v = tonumber(ns.db.execThreshold) or 25
+    execVal:SetText(string.format("%d%%", v))
+    local on = (ns.db.execPlayers or ns.db.execNPCs) and true or false
+    execMinus:SetEnabled(on)
+    execPlus:SetEnabled(on)
+    self:SetAlpha(on and 1 or 0.45)
+  end
+  local function BumpExecPct(d)
+    local cur = tonumber(ns.db.execThreshold) or 25
+    local v = math.max(5, math.min(50, cur + d))
+    v = math.floor(v / 5 + 0.5) * 5
+    Set("execThreshold", v)
+    execPct:Refresh()
+  end
+  execMinus:SetScript("OnClick", function() BumpExecPct(-5) end)
+  execPlus:SetScript("OnClick", function() BumpExecPct(5) end)
+  AttachTooltip(execPct, "Enemy health percentage where the Red Skull appears (5%–50%, in 5% steps). Rebuilds the secret-safe curve immediately.")
+  Track(execPct)
+
+  local execHeight = CreateFrame("Frame", nil, combatPage)
+  execHeight:SetSize(178, 24)
+  execHeight:SetPoint("LEFT", execPlayers, "LEFT", 368, 0)
+  execHeight:EnableMouse(true)
+  local execHLbl = Text(execHeight, 12, C.INK)
+  execHLbl:SetPoint("LEFT")
+  execHLbl:SetText("Height")
+  local execHPlus = Button(execHeight, "+", 24)
+  execHPlus:SetPoint("RIGHT")
+  local execHVal = Text(execHeight, 12, C.INK, false, "CENTER")
+  execHVal:SetWidth(44)
+  execHVal:SetPoint("RIGHT", execHPlus, "LEFT", -6, 0)
+  local execHMinus = Button(execHeight, "-", 24)
+  execHMinus:SetPoint("RIGHT", execHVal, "LEFT", -6, 0)
+  function execHeight:Refresh()
+    local v = tonumber(ns.db.execOffsetY) or 0
+    execHVal:SetText(string.format("%+d", v))
+    local on = (ns.db.execPlayers or ns.db.execNPCs) and true or false
+    execHMinus:SetEnabled(on)
+    execHPlus:SetEnabled(on)
+    self:SetAlpha(on and 1 or 0.45)
+  end
+  local function BumpExecHeight(d)
+    local cur = tonumber(ns.db.execOffsetY) or 0
+    local v = math.max(-60, math.min(100, cur + d))
+    v = math.floor(v / 2 + 0.5) * 2
+    Set("execOffsetY", v)
+    execHeight:Refresh()
+  end
+  execHMinus:SetScript("OnClick", function() BumpExecHeight(-2) end)
+  execHPlus:SetScript("OnClick", function() BumpExecHeight(2) end)
+  AttachTooltip(execHeight, "Moves the Red Skull up (+) or down (-) above enemy nameplates (-60 to +100 px, in 2 px steps). Updates live during Test.")
+  Track(execHeight)
+
+  execPlayers:HookScript("OnClick", function()
+    execPct:Refresh()
+    execHeight:Refresh()
+  end)
+  execNPCs:HookScript("OnClick", function()
+    execPct:Refresh()
+    execHeight:Refresh()
+  end)
+
+  local testExec = Button(combatPage, "Test", 74, function()
+    if ns.Execute then ns.Execute:Test() end
+  end)
+  testExec:SetPoint("LEFT", execPlayers, "LEFT", 608, 0)
+  AttachTooltip(testExec, "Preview the Red Skull execute marker on your target's nameplate (or centered on screen) for 5 seconds.")
+
+  -------------------------------------------------------------------------
+  -- Tab 2: World (World crystal + Mount trinket swap)
+  -------------------------------------------------------------------------
+  local worldPage = NewPage()
+
+  h = Heading(worldPage, "Objects near you", 18, -14, 682)
+  local worldOn = Track(Check(worldPage, "Crystal on herbs, ore, chests and quest objects near me", "world",
+    "A floating crystal over the object: faint from a distance, bright once you're close enough to use it."))
+  worldOn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -10)
+  local worldSound = Track(Check(worldPage, "Play a sound when an object lights up", "worldSound",
+    "A short ping each time the crystal lands on an object near you."))
+  worldSound:SetPoint("TOPLEFT", worldOn, "BOTTOMLEFT", 0, -8)
+  local pingAgain = Track(PingStepper(worldPage))
+  pingAgain:SetPoint("LEFT", worldSound, "LEFT", 310, 0)
+  worldSound:HookScript("OnClick", function(self)
+    if self:GetChecked() then ns.World:Ping() end
+    pingAgain:Refresh()
+  end)
+  local worldNote = Text(worldPage, 11, C.INK_MUTED)
+  worldNote:SetPoint("TOPLEFT", worldSound, "BOTTOMLEFT", 2, -10)
+  worldNote:SetWidth(672)
+  worldNote:SetSpacing(3)
+  worldNote:SetText("A floating crystal hangs over a herb, an ore vein, a chest or an object for an unfinished quest objective. Blue: you can use it. Red: your skill is too low. Black: profession not learned. Hidden in combat.\nIt marks the object your Interact key would use, in front of you (about 15 yards). Your nameplate settings are restored when you turn this off or log out.")
+
+  h = Heading(worldPage, "Herb & Mineral Tracking", 18, -186, 682)
+  local trackOn = Track(Check(worldPage, "Auto-swap Find Herbs & Find Minerals", "trackSwap",
+    "Automatically alternates Find Herbs and Find Minerals out of combat when both are learned. Pauses during combat, casting, looting, or when another tracking ability (such as Track Humanoids) is active. Uses 0% CPU when disabled or when either profession is missing."))
+  trackOn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -10)
+  local trackStep = Track(TrackIntervalStepper(worldPage))
+  trackStep:SetPoint("LEFT", trackOn, "LEFT", 340, 0)
+  local trackStatus = Text(worldPage, 11, C.INK_MUTED)
+  trackStatus:SetPoint("TOPLEFT", trackOn, "BOTTOMLEFT", 2, -8)
+  trackStatus:SetWidth(672)
+  trackStatus:SetSpacing(2)
+  function trackStatus:Refresh()
+    self:SetText(ns.TrackSwap and ns.TrackSwap:StatusText() or "")
+  end
+  Track(trackStatus)
+  trackStep.onChange = function() trackStatus:Refresh() end
+  trackOn:HookScript("OnClick", function()
+    trackStep:Refresh()
+    trackStatus:Refresh()
+  end)
+
+  h = Heading(worldPage, "Mount Trinket Swap", 18, -302, 682)
+  local mountSwap = Track(Check(worldPage, "Swap trinkets when mounted", "mountSwap",
+    "Puts on the trinkets below when you mount, and puts your own trinkets back when you dismount."))
+  mountSwap:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -10)
+  local mountTarget = Track(Check(worldPage, "Swap back when I target an enemy", "mountSwapTarget",
+    "While mounted, targeting an enemy puts your own trinkets back on before the fight. The game doesn't allow trinket swaps in combat."))
+  mountTarget:SetPoint("LEFT", mountSwap, "LEFT", 340, 0)
+  local mountNote = Text(worldPage, 11, C.INK_MUTED)
+  mountNote:SetPoint("TOPLEFT", mountSwap, "BOTTOMLEFT", 2, -6)
+  mountNote:SetWidth(670)
+  mountNote:SetSpacing(2)
+  mountNote:SetText("Drag a trinket (such as Carrot on a Stick) onto a slot below. Swaps blocked by combat, casting, or looting happen the moment they end. Equipping an on-use trinket starts a 30 second cooldown on it. Right-click a slot to clear it.")
+  local upper = Track(TrinketSlot(worldPage, 13, "Upper trinket slot"))
+  upper:SetPoint("TOPLEFT", mountNote, "BOTTOMLEFT", 6, -20)
+  local lower = Track(TrinketSlot(worldPage, 14, "Lower trinket slot"))
+  lower:SetPoint("LEFT", upper, "LEFT", 340, 0)
+
+  -------------------------------------------------------------------------
+  -- Tab 3: Items (Fast loot + Item lock)
+  -------------------------------------------------------------------------
+  local itemsPage = NewPage()
+
+  h = Heading(itemsPage, "Looting", 18, -14, 682)
+  local fastLoot = Track(Check(itemsPage, "Fast loot", "fastLoot",
+    "Takes everything from a corpse the moment you open it, without waiting for the loot window. Hold Shift (your auto loot key) to see the loot window instead. Addons can't open several corpses at once: you still open each one."))
+  fastLoot:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -10)
+  local lootNote = Text(itemsPage, 11, C.INK_MUTED)
+  lootNote:SetPoint("TOPLEFT", fastLoot, "BOTTOMLEFT", 2, -4)
+  lootNote:SetWidth(670)
+  lootNote:SetSpacing(2)
+  lootNote:SetText("Takes everything from a corpse the moment it opens, without waiting for the loot window. Hold Shift to see the loot window instead.")
+
+  h = Heading(itemsPage, "Item Lock", 18, -134, 682)
+  local itemLock = Track(Check(itemsPage, "Lock items with Alt+Right-click", "itemLock",
+    "Alt+Right-click an item in your bags to lock or unlock it. A locked item can't be sold to a vendor or destroyed."))
+  itemLock:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -10)
+  local lockNote = Text(itemsPage, 11, C.INK_MUTED)
+  lockNote:SetPoint("TOPLEFT", itemLock, "BOTTOMLEFT", 2, -4)
+  lockNote:SetWidth(670)
+  lockNote:SetSpacing(2)
+  lockNote:SetText("A padlock marks locked items in your bags. One sold anyway, for example by a junk seller addon, is bought back at once. Locks are saved per character and cover every copy of the item.")
+  local unlockAll = Button(itemsPage, "Unlock all", 120, function()
+    ns.ItemLock:UnlockAll()
+    O.lockCount:Refresh()
+  end)
+  unlockAll:SetPoint("TOPLEFT", lockNote, "BOTTOMLEFT", 0, -12)
+  local lockCount = Text(itemsPage, 12, C.INK)
+  lockCount:SetPoint("LEFT", unlockAll, "RIGHT", 10, 0)
+  function lockCount:Refresh()
+    local n = ns.ItemLock and ns.ItemLock:Count() or 0
+    self:SetText(n == 1 and "1 item locked" or (n .. " items locked"))
+  end
+  O.lockCount = Track(lockCount)
+
+  -------------------------------------------------------------------------
+  -- Tab 4: Nemesis (top-right Ledger | Settings pill + Nemesis Settings)
+  -------------------------------------------------------------------------
+  local nemTab = CreateFrame("Frame", nil, frame)
+  nemTab:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, -4)
+  nemTab:SetPoint("BOTTOMRIGHT", -inset.side, inset.bottom)
+  nemTab:Hide()
+  pages[4] = nemTab
+
+  local nemLedgerSlot = CreateFrame("Frame", nil, nemTab)
+  nemLedgerSlot:SetAllPoints()
+  if ns.Nemesis and ns.Nemesis.Main then
+    ns.Nemesis.Main:Mount(nemLedgerSlot)
+  end
+
+  local nemSetTop = CreateFrame("Frame", nil, nemTab)
+  nemSetTop:SetPoint("TOPLEFT", 0, 0)
+  nemSetTop:SetPoint("TOPRIGHT", -160, 0)
+  nemSetTop:SetHeight(36)
+  nemSetTop:Hide()
+
+  local nemEnable = Track(LightCheck(nemSetTop, "Enable Nemesis tracking", "nemesisEnabled",
+    "Track enemy players who kill you in world PvP, mark known rivals on nameplates, and alert you when they appear. Turning this off unregisters all Nemesis game events."))
+  nemEnable:SetPoint("TOPLEFT", 8, -6)
+
+  local nemUI = ns.Nemesis and ns.Nemesis.UI
+  local nemSetFooter = nemUI and nemUI.Section and nemUI.Section(nemTab) or Section(nemTab, C.SECTION)
+  nemSetFooter:SetPoint("BOTTOMLEFT", 0, 0)
+  nemSetFooter:SetPoint("BOTTOMRIGHT", 0, 0)
+  nemSetFooter:SetHeight(36)
+  nemSetFooter:Hide()
+
+  local nemFooterText = nemUI and nemUI.Text and nemUI.Text(nemSetFooter, 12, "LIGHT_TEXT") or Text(nemSetFooter, 12, C.LIGHT_TEXT)
+  nemFooterText:SetPoint("LEFT", 12, 0)
+
+  local addTargetNem = Button(nemSetFooter, "Add Target", 96, function()
+    if ns.Nemesis and ns.Nemesis.Commands then ns.Nemesis.Commands:AddTarget(false) end
+  end)
+  addTargetNem:SetPoint("RIGHT", -8, 0)
+  AttachTooltip(addTargetNem, "Add your current target (an enemy-faction player) to the ledger.")
+  local testNem = Button(nemSetFooter, "Test Alert", 86, function()
+    if ns.Nemesis and ns.Nemesis.Alerts then ns.Nemesis.Alerts:Test() end
+  end)
+  testNem:SetPoint("RIGHT", addTargetNem, "LEFT", -6, 0)
+
+  local function RefreshNemesisFooter()
+    if not (nemFooterText and ns.Nemesis and ns.Nemesis.char and ns.Nemesis.Ledger) then return end
+    local t = ns.Nemesis.Ledger:Totals()
+    local fmt = (ns.Nemesis.L and ns.Nemesis.L["Killed you: %d     Revenge kills: %d     Enemies: %d"])
+      or "Killed you: %d     Revenge kills: %d     Enemies: %d"
+    nemFooterText:SetText(string.format(fmt, t.deaths, t.revenge, t.enemies))
+  end
+
+  local nemSetPage = Page(nemTab)
+  nemSetPage:SetPoint("TOPLEFT", 0, -38)
+  nemSetPage:SetPoint("BOTTOMRIGHT", nemSetFooter, "TOPRIGHT", 0, 6)
+  nemSetPage:Hide()
+
+  local nemBody = CreateFrame("Frame", nil, nemSetPage)
+  nemBody:SetAllPoints()
+
+  local function SyncNemesisAlpha()
+    local on = ns.db and ns.db.nemesisEnabled ~= false
+    nemBody:SetAlpha(on and 1 or 0.45)
+  end
+  nemEnable:HookScript("OnClick", SyncNemesisAlpha)
+
+  Heading(nemBody, "Alerts & Markers", 18, -14, 326)
+  local leftChecks = {
+    { key = "proximityAlerts", text = "Enable proximity alerts" },
+    { key = "alertSound", text = "Play alert sound" },
+    { key = "centerAlert", text = "Show center-screen alert" },
+    { key = "nameplateMarkers", text = "Mark known enemies on nameplates" },
+    { key = "strongSoundBloodNemesis", text = "Stronger sound for pinned Blood Nemesis" },
+    { key = "animations", text = "Animations" },
+  }
+  for i, def in ipairs(leftChecks) do
+    local cb = Track(NemCheck(nemBody, def.text, def.key, def.tip))
+    cb:SetPoint("TOPLEFT", 18, -40 - (i - 1) * 24)
+  end
+
+  Heading(nemBody, "Tracking & Zones", 374, -14, 326)
+  local rightChecks = {
+    { key = "trackRevenge", text = "Track revenge kills" },
+    { key = "autoRecordHigh", text = "Auto-record likely killers",
+      tip = "When exactly one enemy player was targeting you as you died, record them automatically as your likely killer." },
+    { key = "includeUncertain", text = "Include uncertain killer attribution",
+      tip = "When only one possible killer is known but the evidence is weak, record them without asking." },
+    { key = "excludeBattlegrounds", text = "Exclude battlegrounds" },
+    { key = "includeSpecialZones", text = "Include special PvP zones",
+      tip = "Count deaths in free-for-all or special combat zones." },
+  }
+  for i, def in ipairs(rightChecks) do
+    local cb = Track(NemCheck(nemBody, def.text, def.key, def.tip))
+    cb:SetPoint("TOPLEFT", 374, -40 - (i - 1) * 24)
+  end
+
+  Heading(nemBody, "Tuning", 18, -202, 682)
+  local cdStep = Track(NemStepper(nemBody, "Alert cooldown", 10, 600, 10, "alertCooldown", "%d sec", 316))
+  cdStep:SetPoint("TOPLEFT", 20, -228)
+  local durStep = Track(NemStepper(nemBody, "Alert duration", 2, 10, 1, "alertDuration", "%d sec", 316))
+  durStep:SetPoint("TOPLEFT", 376, -228)
+
+  local scaleStep = Track(NemStepper(nemBody, "Alert & prompt scale", 0.7, 1.5, 0.05, "uiScale", "%.2f", 316))
+  scaleStep:SetPoint("TOPLEFT", 20, -256)
+  local histStep = Track(NemStepper(nemBody, "History per enemy", 10, 200, 10, "historyLimit", "%d", 316))
+  histStep:SetPoint("TOPLEFT", 376, -256)
+
+  local rankRow = CreateFrame("Frame", nil, nemBody)
+  rankRow:SetSize(316, 24)
+  rankRow:SetPoint("TOPLEFT", 20, -284)
+  local rankLabel = Text(rankRow, 12, C.INK)
+  rankLabel:SetPoint("LEFT")
+  rankLabel:SetText("Minimum alert rank")
+  local rankOpts = {}
+  if ns.Nemesis and ns.Nemesis.Const and ns.Nemesis.Const.RANKS then
+    for _, r in ipairs(ns.Nemesis.Const.RANKS) do
+      rankOpts[#rankOpts + 1] = { value = r.key, text = r.label }
+    end
+  end
+  if ns.Nemesis and ns.Nemesis.UI and ns.Nemesis.UI.Choice then
+    local rank = Track(ns.Nemesis.UI.Choice(rankRow, 136, rankOpts,
+      function()
+        return ns.Nemesis.settings and ns.Nemesis.settings.minAlertRank or "ENEMY"
+      end,
+      function(v)
+        if ns.Nemesis.settings then
+          ns.Nemesis.settings.minAlertRank = v
+          ns.Nemesis:Fire("SETTINGS_CHANGED")
+        end
+      end))
+    rank:SetPoint("RIGHT")
+  end
+
+  local nemTip = Text(nemBody, 11, C.INK_MUTED)
+  nemTip:SetPoint("TOPLEFT", 20, -322)
+  nemTip:SetWidth(676)
+  nemTip:SetSpacing(2)
+  nemTip:SetText("Use the Ledger | Settings toggle at top-right, right-click the minimap button, or type /nemesis to view rivals.\nAlerts only fire for enemies the game itself shows you (nameplates, target). Arsenal Forever never estimates distance to hidden enemies.")
+
+  -- Elevated top-right Ledger | Settings segmented pill
+  local pill = CreateFrame("Frame", nil, nemTab, "BackdropTemplate")
+  pill:SetSize(148, 24)
+  pill:SetPoint("TOPRIGHT", -4, -6)
+  pill:SetFrameLevel(nemTab:GetFrameLevel() + 12)
+  pill:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+  pill:SetBackdropColor(0.08, 0.06, 0.06, 0.95)
+  pill:SetBackdropBorderColor(0.35, 0.28, 0.20, 0.9)
+
+  local function PillBtn(text, xOffset, mode)
+    local b = CreateFrame("Button", nil, pill, "BackdropTemplate")
+    b:SetSize(71, 20)
+    b:SetPoint("LEFT", xOffset, 0)
+    b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    b.label = Text(b, 11, C.TAB_TEXT, false, "CENTER")
+    b.label:SetPoint("CENTER")
+    b.label:SetText(text)
+    function b:SetActive(on)
+      if on then
+        self:SetBackdropColor(C.TAB_ACTIVE[1], C.TAB_ACTIVE[2], C.TAB_ACTIVE[3], 1)
+        self:SetBackdropBorderColor(C.GOLD[1], C.GOLD[2], C.GOLD[3], 0.85)
+        self.label:SetTextColor(C.TAB_TEXT_ACTIVE[1], C.TAB_TEXT_ACTIVE[2], C.TAB_TEXT_ACTIVE[3])
+      else
+        self:SetBackdropColor(0, 0, 0, 0)
+        self:SetBackdropBorderColor(0, 0, 0, 0)
+        self.label:SetTextColor(C.TAB_TEXT[1], C.TAB_TEXT[2], C.TAB_TEXT[3])
+      end
+    end
+    b:SetScript("OnClick", function() if setNemView then setNemView(mode) end end)
+    return b
+  end
+  local pillLedger = PillBtn("Ledger", 2, "ledger")
+  local pillSettings = PillBtn("Settings", 75, "settings")
+
+  setNemView = function(mode)
+    nemView = mode == "settings" and "settings" or "ledger"
+    local isSet = nemView == "settings"
+    nemLedgerSlot:SetShown(not isSet)
+    nemSetTop:SetShown(isSet)
+    nemSetPage:SetShown(isSet)
+    nemSetFooter:SetShown(isSet)
+    if isSet then RefreshNemesisFooter() end
+    pillLedger:SetActive(not isSet)
+    pillSettings:SetActive(isSet)
+  end
+
+  -------------------------------------------------------------------------
+  -- Tab 5 (Hunter-only): Smart Pet Autocast, Pet Keybinds & Dungeon Helper
+  -------------------------------------------------------------------------
+  if HAS_HUNTER then
+    local hunterPage = NewPage()
+
+    h = Heading(hunterPage, "Smart Pet Autocast", 18, -14, 682)
+
+    local growlPvP = Track(Check(hunterPage, "Auto-disable Growl in Battlegrounds & Arenas", "hunterGrowlOffPvP",
+      "Automatically turns Growl autocast off out of combat when you enter a Battleground or Arena, or summon a pet there."))
+    growlPvP:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -10)
+
+    local growlInst = Track(Check(hunterPage, "Auto-disable Growl in Dungeons & Raids", "hunterGrowlOffInstance",
+      "Automatically turns Growl autocast off out of combat inside party, raid, or scenario instances."))
+    growlInst:SetPoint("LEFT", growlPvP, "LEFT", 356, 0)
+
+    local growlWorld = Track(Check(hunterPage, "Auto-enable Growl in Open World", "hunterGrowlOnWorld",
+      "Automatically turns Growl autocast back on out of combat when returning to the Open World for solo play."))
+    growlWorld:SetPoint("TOPLEFT", growlPvP, "BOTTOMLEFT", 0, -8)
+
+    local biteClaw = Track(Check(hunterPage, "Run Bite & Claw together in PvP & Dungeons", "hunterBiteClawPvP",
+      "Automatically turns both Bite and Claw autocast on in Battlegrounds, Arenas, and Dungeons for maximum focus dumping into DPS."))
+    biteClaw:SetPoint("LEFT", growlWorld, "LEFT", 356, 0)
+
+    local growlWarn = Track(Check(hunterPage, "Warn if Growl is active in PvP or Dungeons", "hunterGrowlWarn",
+      "Shows a warning banner if your pet has Growl active in PvP or Dungeons (for example when summoned mid-combat, or if auto-disable is off or blocked)."))
+    growlWarn:SetPoint("TOPLEFT", growlWorld, "BOTTOMLEFT", 0, -8)
+
+    local testWarn = Button(hunterPage, "Test Warning", 110, function()
+      if ns.Hunter then ns.Hunter:TestGrowlWarn() end
+    end)
+    testWarn:SetPoint("LEFT", growlWarn, "LEFT", 356, 0)
+
+    local hunterStatus = Text(hunterPage, 11, C.INK_MUTED)
+    hunterStatus:SetPoint("TOPLEFT", growlWarn, "BOTTOMLEFT", 2, -10)
+    hunterStatus:SetWidth(672)
+    hunterStatus:SetSpacing(2)
+    function hunterStatus:Refresh()
+      self:SetText(ns.Hunter and ns.Hunter:StatusText() or "")
+    end
+    Track(hunterStatus)
+
+    local hunterNote = Text(hunterPage, 11, C.INK_MUTED)
+    hunterNote:SetPoint("TOPLEFT", hunterStatus, "BOTTOMLEFT", 0, -6)
+    hunterNote:SetWidth(672)
+    hunterNote:SetSpacing(2)
+    hunterNote:SetText("Checks pet autocast out of combat on zone or pet changes; flashes a warning in combat if Growl is on (/af hunterdebug).")
+
+    h = Heading(hunterPage, "Instant Pet Control Keybinds", 18, -196, 682)
+
+    local bindHint = Text(hunterPage, 11, C.INK_MUTED)
+    bindHint:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 2, -8)
+    bindHint:SetWidth(672)
+    bindHint:SetSpacing(2)
+    bindHint:SetText("Click a slot, then press any key, mouse button, or Shift+Scroll. Esc cancels; Right-click clears.")
+
+    local IGNORE_KEYS = {
+      LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true,
+      LALT = true, RALT = true, LMETA = true, RMETA = true, UNKNOWN = true,
+    }
+    local MOUSE_MAP = {
+      MiddleButton = "BUTTON3",
+      Button4 = "BUTTON4",
+      Button5 = "BUTTON5",
+    }
+
+    local activeCapture
+    local bindBtns = {}
+    local bindStatus
+
+    local function ModPrefix()
+      local p = ""
+      if IsAltKeyDown and IsAltKeyDown() then p = p .. "ALT-" end
+      if IsControlKeyDown and IsControlKeyDown() then p = p .. "CTRL-" end
+      if IsShiftKeyDown and IsShiftKeyDown() then p = p .. "SHIFT-" end
+      return p
+    end
+
+    local function RefreshBindUI()
+      for _, b in ipairs(bindBtns) do b:Refresh() end
+      if bindStatus then bindStatus:Refresh() end
+    end
+
+    local function StopCapture()
+      if not activeCapture then return end
+      local b = activeCapture
+      activeCapture = nil
+      pcall(hunterPage.UnregisterEvent, hunterPage, "PLAYER_REGEN_DISABLED")
+      b:EnableKeyboard(false)
+      b:EnableMouseWheel(false)
+      if not InCombatLockdown() and b.SetPropagateKeyboardInput then
+        pcall(b.SetPropagateKeyboardInput, b, true)
+      end
+      b:Refresh()
+    end
+
+    local function StartCapture(btn)
+      if InCombatLockdown() then
+        ns.Print("Cannot change pet keybinds while in combat.")
+        return
+      end
+      if activeCapture then StopCapture() end
+      activeCapture = btn
+      btn:SetText("Press a key...")
+      btn:EnableKeyboard(true)
+      btn:EnableMouseWheel(true)
+      if btn.SetPropagateKeyboardInput then
+        pcall(btn.SetPropagateKeyboardInput, btn, false)
+      end
+      pcall(hunterPage.RegisterEvent, hunterPage, "PLAYER_REGEN_DISABLED")
+    end
+
+    hunterPage:HookScript("OnHide", StopCapture)
+    frame:HookScript("OnHide", StopCapture)
+    hunterPage:HookScript("OnEvent", function(_, ev)
+      if ev == "PLAYER_REGEN_DISABLED" then StopCapture() end
+    end)
+
+    local bindPositions = {
+      { 18, -246 }, { 374, -246 },
+      { 18, -276 }, { 374, -276 },
+    }
+    local actions = ns.Hunter:GetBindActions()
+    for i, def in ipairs(actions) do
+      local pos = bindPositions[i]
+      local row = CreateFrame("Frame", nil, hunterPage)
+      row:SetSize(326, 24)
+      row:SetPoint("TOPLEFT", pos[1], pos[2])
+
+      local lbl = Text(row, 12, C.INK)
+      lbl:SetPoint("LEFT")
+      lbl:SetText(def.label)
+
+      local btn = Button(row, "", 144, nil, 22)
+      btn:SetPoint("RIGHT")
+      btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+      AttachTooltip(btn, def.tip)
+
+      function btn:Refresh()
+        if activeCapture == self then return end
+        self:SetText(ns.Hunter:FormatKey(ns.Hunter:GetBinding(def.key)))
+      end
+
+      btn:SetScript("OnClick", function(self, mouseBtn)
+        if mouseBtn == "RightButton" then
+          if activeCapture == self then
+            StopCapture()
+          else
+            ns.Hunter:SetBinding(def.key, "")
+            RefreshBindUI()
+          end
+        else
+          if activeCapture == self then
+            StopCapture()
+          else
+            StartCapture(self)
+          end
+        end
+      end)
+      btn:SetScript("OnMouseDown", function(self, mouseBtn)
+        if activeCapture ~= self then return end
+        local mapped = MOUSE_MAP[mouseBtn]
+        if mapped then
+          ns.Hunter:SetBinding(def.key, ModPrefix() .. mapped)
+          StopCapture()
+          RefreshBindUI()
+        end
+      end)
+      btn:SetScript("OnKeyDown", function(self, key)
+        if activeCapture ~= self then return end
+        if key == "ESCAPE" then
+          StopCapture()
+          return
+        end
+        if IGNORE_KEYS[key] then return end
+        ns.Hunter:SetBinding(def.key, ModPrefix() .. key)
+        StopCapture()
+        RefreshBindUI()
+      end)
+      btn:SetScript("OnMouseWheel", function(self, delta)
+        if activeCapture ~= self then return end
+        local wheel = delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN"
+        ns.Hunter:SetBinding(def.key, ModPrefix() .. wheel)
+        StopCapture()
+        RefreshBindUI()
+      end)
+
+      bindBtns[#bindBtns + 1] = Track(btn)
+    end
+
+    local clearBindsBtn = Button(hunterPage, "Clear All", 110, function()
+      StopCapture()
+      ns.Hunter:ClearAllBindings()
+      RefreshBindUI()
+    end)
+    clearBindsBtn:SetPoint("TOPLEFT", 590, -312)
+
+    local presetBtn = Button(hunterPage, "Defaults", 110, function()
+      StopCapture()
+      ns.Hunter:ApplyShiftScrollPreset()
+      RefreshBindUI()
+    end)
+    presetBtn:SetPoint("RIGHT", clearBindsBtn, "LEFT", -8, 0)
+    AttachTooltip(presetBtn, "Applies the Shift+Scroll preset: Pet Defensive = Shift+Scroll Up, Passive & Recall = Shift+Scroll Down.")
+
+    bindStatus = Text(hunterPage, 11, C.INK_MUTED)
+    bindStatus:SetPoint("LEFT", clearBindsBtn, "LEFT", -572, 0)
+    bindStatus:SetWidth(430)
+    bindStatus:SetSpacing(2)
+    function bindStatus:Refresh()
+      self:SetText(ns.Hunter and ns.Hunter:BindSummary() or "")
+    end
+    Track(bindStatus)
+
+    h = Heading(hunterPage, "Pet Training & Dungeon Helper", 18, -358, 682)
+
+    local trainWarn = Track(Check(hunterPage, "Remind on unspent pet training points", "hunterTrainWarn",
+      "Prints a one-time chat reminder whenever your pet has unspent training points and shows live points below."))
+    trainWarn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -10)
+
+    local dungeonHelper = Track(Check(hunterPage, "Show Dungeon Dismiss / Eyes bar", "hunterDungeonHelper",
+      "Shows a compact out-of-combat Dismiss Pet & Eyes of the Beast bar inside Dungeons and Raids (Shift+Drag to move, × to hide)."))
+    dungeonHelper:SetPoint("LEFT", trainWarn, "LEFT", 356, 0)
+
+    local previewDungeonBtn = Button(hunterPage, "Preview Bar", 110, function()
+      if ns.Hunter then ns.Hunter:PreviewDungeonBar() end
+    end)
+    previewDungeonBtn:SetPoint("TOPLEFT", 590, -418)
+
+    local helperStatus = Text(hunterPage, 11, C.INK_MUTED)
+    helperStatus:SetPoint("LEFT", previewDungeonBtn, "LEFT", -572, 0)
+    helperStatus:SetWidth(556)
+    helperStatus:SetSpacing(2)
+    function helperStatus:Refresh()
+      self:SetText(ns.Hunter and ns.Hunter:HelperStatusText() or "")
+    end
+    Track(helperStatus)
+
+    local helperNote = Text(hunterPage, 11, C.INK_MUTED)
+    helperNote:SetPoint("TOPLEFT", 20, -448)
+    helperNote:SetWidth(676)
+    helperNote:SetSpacing(2)
+    helperNote:SetText("Shift+Drag the Dungeon bar to move it. Macro targets /click ArsenalForeverDismissBtn and /click ArsenalForeverEyesBtn are always available.")
+
+    ns.Hunter.OnStateChanged = function()
+      if frame and frame:IsShown() then
+        hunterStatus:Refresh()
+        RefreshBindUI()
+        helperStatus:Refresh()
+      end
+    end
+  end
+
+  local tabs = {}
+  selectTab = function(which)
+    which = ResolveTab(which)
+    currentTab = which
+    for i, p in ipairs(pages) do p:SetShown(i == which) end
+    for i, b in ipairs(tabs) do b:SetActive(i == which) end
+  end
+
+  local lastLeft, lastRight
+  for i, def in ipairs(TAB_DEFS) do
+    local isRight = def.align == "RIGHT"
+    local showSep = isRight and (lastRight ~= nil) or (not isRight and lastLeft ~= nil)
+    local b = SleekTab(tabBar, def.label, def.w, function()
+      if i == 4 and setNemView then setNemView("ledger") end
+      selectTab(i)
+    end, showSep)
+    if isRight then
+      if not lastRight then
+        b:SetPoint("RIGHT", -6, 0)
+      else
+        b:SetPoint("RIGHT", lastRight, "LEFT", 0, 0)
+      end
+      lastRight = b
+    else
+      if not lastLeft then
+        b:SetPoint("LEFT", 6, 0)
+      else
+        b:SetPoint("LEFT", lastLeft, "RIGHT", 0, 0)
+      end
+      lastLeft = b
+    end
+    tabs[i] = b
+  end
+  nemTabBtn = tabs[4]
+
+  if ns.Nemesis then
+    ns.Nemesis:Listen("LEDGER_CHANGED", function()
+      if frame and frame:IsShown() then
+        RefreshNemesisTab()
+        RefreshNemesisFooter()
+      end
+    end)
+  end
+
+  setNemView(nemView)
+  selectTab(currentTab)
+
+  frame:SetScript("OnShow", function()
+    unlock:SetText(ns:IsUnlocked() and "Lock indicator" or "Unlock to move")
+    for _, c in ipairs(frame.controls) do c:Refresh() end
+    SyncNemesisAlpha()
+    RefreshNemesisTab()
+    RefreshNemesisFooter()
+    setNemView(nemView)
+    selectTab(currentTab)
+  end)
+  frame:Hide()
+end
+
+function O:Show(tabKey)
+  if not ns.db then return end
+  if WantsNemesisSettings(tabKey) then
+    nemView = "settings"
+  elseif IsNemesisKey(tabKey) then
+    nemView = "ledger"
+  end
+  if tabKey ~= nil then currentTab = ResolveTab(tabKey) end
+  if not frame then Build() end
+  if setNemView then setNemView(nemView) end
+  if selectTab then selectTab(currentTab) end
+  frame:Show()
+  if frame.Raise then frame:Raise() end
+end
+
+function O:Hide()
+  if frame then frame:Hide() end
+end
+
+function O:IsShowing(tabKey)
+  return frame and frame:IsShown() and (tabKey == nil or ResolveTab(tabKey) == currentTab) or false
+end
+
+function O:Toggle(tabKey)
+  local targetTab = tabKey ~= nil and ResolveTab(tabKey) or nil
+  local sameView = targetTab ~= 4
+    or (WantsNemesisSettings(tabKey) and nemView == "settings")
+    or (not WantsNemesisSettings(tabKey) and nemView == "ledger")
+  if frame and frame:IsShown() and (tabKey == nil or (targetTab == currentTab and sameView)) then
+    frame:Hide()
+  else
+    self:Show(tabKey)
+  end
+end

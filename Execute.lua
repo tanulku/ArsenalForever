@@ -1,0 +1,515 @@
+-- ArsenalForever - Low-Health Execute Nameplate Marker (Proof of Concept)
+-- Modular, event-only overlay system for WoW Forever (Interface: 16001).
+-- Highlights every visible hostile enemy nameplate below the HP threshold at once
+-- using Blizzard's secret-safe C_CurveUtil.CreateCurve() + UnitHealthPercent()
+-- pipeline piped directly into SetAlpha(), with a readable fallback when exposed.
+-- Zero Lua comparisons/arithmetic on secret health values; 0% CPU when disabled.
+
+local ADDON, ns = ...
+
+local E = {}
+ns.Execute = E
+
+local issecret = issecretvalue or function() return false end
+
+local function Readable(v)
+  return not issecret(v) and v ~= nil
+end
+
+---------------------------------------------------------------------------
+-- Expandable marker style registry (easy to add Skull, Star, Glow, etc.)
+---------------------------------------------------------------------------
+local BASE_Y = -6 -- calibrated so Height = 0 sits at the exact spot that used to be -6
+
+local DEFAULT_STYLE = "redskull"
+local STYLES = {
+  redskull = {
+    label = "Red Skull",
+    texture = "Interface\\TargetingFrame\\UI-RaidTargetingIcons",
+    raidIndex = 8, -- Raid Skull
+    texCoord = { 0.75, 1.0, 0.5, 1.0 },
+    iconColor = { 1.0, 0.22, 0.16, 1.0 },
+    iconSize = 36,
+    glowSize = 66,
+    glowColor = { 1.0, 0.14, 0.08, 0.95 },
+  },
+  cross = {
+    label = "Red X",
+    texture = "Interface\\TargetingFrame\\UI-RaidTargetingIcons",
+    raidIndex = 7, -- Raid Cross (Red X)
+    texCoord = { 0.5, 0.75, 0.5, 1.0 },
+    iconSize = 32,
+    glowSize = 54,
+    glowColor = { 1.0, 0.18, 0.12, 0.75 },
+  },
+}
+
+local function ActiveStyle()
+  local key = (ns.db and ns.db.execStyle) or DEFAULT_STYLE
+  return STYLES[key] or STYLES[DEFAULT_STYLE], STYLES[key] and key or DEFAULT_STYLE
+end
+
+local function Threshold()
+  local pct = (ns.db and tonumber(ns.db.execThreshold)) or 25
+  if pct < 5 then pct = 5 elseif pct > 50 then pct = 50 end
+  return pct
+end
+
+local function OffsetY()
+  local y = (ns.db and tonumber(ns.db.execOffsetY)) or 0
+  if y < -60 then y = -60 elseif y > 100 then y = 100 end
+  return y
+end
+
+---------------------------------------------------------------------------
+-- Secret-safe Step curve: 0 at dead (0%), 1 in (0%, threshold), 0 at/above threshold
+---------------------------------------------------------------------------
+local alphaCurve, curveThreshold
+
+local function HasCurveAPI()
+  return (C_CurveUtil and C_CurveUtil.CreateCurve
+    and Enum and Enum.LuaCurveType and Enum.LuaCurveType.Step ~= nil) and true or false
+end
+
+local function EnsureCurve()
+  local pct = Threshold()
+  if alphaCurve and curveThreshold == pct then return alphaCurve end
+  alphaCurve, curveThreshold = nil, nil
+  if not HasCurveAPI() then return nil end
+
+  local ok, curve = pcall(function()
+    local c = C_CurveUtil.CreateCurve()
+    c:SetType(Enum.LuaCurveType.Step)
+    c:AddPoint(0.0, 0.0)
+    c:AddPoint(0.0001, 1.0)
+    c:AddPoint(pct / 100, 0.0)
+    c:AddPoint(1.0, 0.0)
+    return c
+  end)
+  if ok and curve then
+    alphaCurve = curve
+    curveThreshold = pct
+  end
+  return alphaCurve
+end
+
+---------------------------------------------------------------------------
+-- Nameplate lookup & reusable non-interactive overlay factory
+---------------------------------------------------------------------------
+local activePlates = {} -- unitToken -> plate
+local createdOverlays = setmetatable({}, { __mode = "k" }) -- plate -> overlay
+local lastEvalMode = "idle"
+local testUnit, testSeq, testFrame = nil, 0, nil
+
+local function PlateFor(unit)
+  if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return nil end
+  local ok, plate = pcall(C_NamePlate.GetNamePlateForUnit, unit)
+  if not ok or not plate then return nil end
+  if plate.IsForbidden then
+    local forbOk, forb = pcall(plate.IsForbidden, plate)
+    if forbOk and Readable(forb) and forb then return nil end
+  end
+  return plate
+end
+
+local function ApplyStyleToVisual(holder, style)
+  holder.glow:SetSize(style.glowSize, style.glowSize)
+  holder.glow:SetVertexColor(unpack(style.glowColor))
+
+  holder.icon:SetSize(style.iconSize, style.iconSize)
+  holder.icon:SetTexture(style.texture)
+  local applied = false
+  if style.raidIndex and SetRaidTargetIconTexture then
+    applied = pcall(SetRaidTargetIconTexture, holder.icon, style.raidIndex)
+  end
+  if not applied and style.texCoord then
+    holder.icon:SetTexCoord(unpack(style.texCoord))
+  end
+  local ic = style.iconColor
+  if ic then
+    holder.icon:SetVertexColor(ic[1], ic[2], ic[3], ic[4] or 1)
+  else
+    holder.icon:SetVertexColor(1, 1, 1, 1)
+  end
+end
+
+local function BuildMarkerVisual(parent, style)
+  -- Child glow pulses strictly on its own alpha so parent secret SetAlpha(0) hides everything cleanly.
+  local glow = parent:CreateTexture(nil, "BACKGROUND")
+  glow:SetTexture("Interface\\AddOns\\ArsenalForever\\Media\\glow")
+  glow:SetBlendMode("ADD")
+  glow:SetPoint("CENTER", parent, "CENTER", 0, 0)
+  glow:SetAlpha(0.55)
+
+  local ag = glow:CreateAnimationGroup()
+  ag:SetLooping("REPEAT")
+  local fadeUp = ag:CreateAnimation("Alpha")
+  fadeUp:SetFromAlpha(0.50)
+  fadeUp:SetToAlpha(1.00)
+  fadeUp:SetDuration(0.45)
+  fadeUp:SetOrder(1)
+  local fadeDown = ag:CreateAnimation("Alpha")
+  fadeDown:SetFromAlpha(1.00)
+  fadeDown:SetToAlpha(0.50)
+  fadeDown:SetDuration(0.45)
+  fadeDown:SetOrder(2)
+  ag:Play()
+
+  local icon = parent:CreateTexture(nil, "OVERLAY")
+  icon:SetPoint("CENTER", parent, "CENTER", 0, 0)
+
+  parent.glow = glow
+  parent.glowAnim = ag
+  parent.icon = icon
+  ApplyStyleToVisual(parent, style)
+end
+
+local function GetOrCreateOverlay(plate)
+  local style = ActiveStyle()
+  local ov = plate.ArsenalExecuteMarker
+  if ov then
+    ApplyStyleToVisual(ov, style)
+    return ov
+  end
+
+  ov = CreateFrame("Frame", nil, plate)
+  ov:SetSize(style.iconSize, style.iconSize)
+  ov:SetFrameStrata(plate:GetFrameStrata())
+  ov:SetFrameLevel(plate:GetFrameLevel() + 24)
+  ov:EnableMouse(false)
+  BuildMarkerVisual(ov, style)
+  ov:SetAlpha(0)
+  ov:Hide()
+
+  plate.ArsenalExecuteMarker = ov
+  createdOverlays[plate] = ov
+  return ov
+end
+
+local function AnchorOverlay(ov, plate)
+  local yOff = BASE_Y + OffsetY()
+  ov:ClearAllPoints()
+  local nem = plate.ArsenalNemesisMarker
+  if nem and nem.IsShown and nem:IsShown() then
+    ov:SetPoint("BOTTOM", nem, "TOP", 0, yOff)
+    return
+  end
+  local name = plate.UnitFrame and plate.UnitFrame.name
+  if name and name.IsShown and name:IsShown() then
+    ov:SetPoint("BOTTOM", name, "TOP", 0, yOff)
+    return
+  end
+  ov:SetPoint("BOTTOM", plate, "TOP", 0, yOff)
+end
+
+---------------------------------------------------------------------------
+-- Unit validation & secret-safe alpha evaluation
+---------------------------------------------------------------------------
+local function EvaluateAlpha(unit, ov)
+  -- Path A: Secret-safe native curve piped directly to SetAlpha (no Lua reads/comparisons).
+  local curve = EnsureCurve()
+  if curve and UnitHealthPercent then
+    local ok, alpha = pcall(UnitHealthPercent, unit, true, curve)
+    if ok then
+      local setOk = pcall(ov.SetAlpha, ov, alpha)
+      if setOk then
+        lastEvalMode = "curve"
+        return true
+      end
+    end
+  end
+
+  -- Path B: Readable numeric fallback when curve API isn't used/available.
+  local okHp, hp = pcall(UnitHealth, unit)
+  local okMax, hpMax = pcall(UnitHealthMax, unit)
+  if okHp and okMax and Readable(hp) and Readable(hpMax)
+    and type(hp) == "number" and type(hpMax) == "number" and hpMax > 0 then
+    local show = (hp > 0) and ((hp / hpMax) <= (Threshold() / 100))
+    ov:SetAlpha(show and 1 or 0)
+    lastEvalMode = "readable"
+    return true
+  end
+
+  ov:SetAlpha(0)
+  lastEvalMode = "unavailable"
+  return false
+end
+
+local function IsEnabled()
+  return (ns.db and (ns.db.execPlayers or ns.db.execNPCs)) and true or false
+end
+
+local function IsValidHostileLivingUnit(unit)
+  if not unit then return false end
+  local okEx, exists = pcall(UnitExists, unit)
+  if not (okEx and Readable(exists) and exists) then return false end
+  local okAtk, canAttack = pcall(UnitCanAttack, "player", unit)
+  if not (okAtk and Readable(canAttack) and canAttack == true) then return false end
+  local okDead, dead = pcall(UnitIsDeadOrGhost, unit)
+  if okDead and Readable(dead) and dead == true then return false end
+
+  local wantPlayers = ns.db and ns.db.execPlayers and true or false
+  local wantNPCs = ns.db and ns.db.execNPCs and true or false
+  if not wantPlayers and not wantNPCs then return false end
+  if not (wantPlayers and wantNPCs) then
+    local okPl, isPlayer = pcall(UnitIsPlayer, unit)
+    if not (okPl and Readable(isPlayer)) then return false end
+    if isPlayer and not wantPlayers then return false end
+    if (not isPlayer) and not wantNPCs then return false end
+  end
+  return true
+end
+
+local function RefreshUnit(unit)
+  if not unit then return end
+  if testUnit == unit then return end
+
+  local plate = PlateFor(unit)
+  if not plate then
+    activePlates[unit] = nil
+    return
+  end
+
+  if not IsValidHostileLivingUnit(unit) then
+    if plate.ArsenalExecuteMarker then
+      plate.ArsenalExecuteMarker:SetAlpha(0)
+      plate.ArsenalExecuteMarker:Hide()
+    end
+    activePlates[unit] = nil
+    return
+  end
+
+  pcall(function()
+    local ov = GetOrCreateOverlay(plate)
+    AnchorOverlay(ov, plate)
+    ov:Show()
+    EvaluateAlpha(unit, ov)
+    activePlates[unit] = plate
+  end)
+end
+
+local function HideAll()
+  for plate, ov in pairs(createdOverlays) do
+    if ov then
+      ov:SetAlpha(0)
+      ov:Hide()
+    end
+    if plate and plate.ArsenalExecuteMarker then
+      plate.ArsenalExecuteMarker:SetAlpha(0)
+      plate.ArsenalExecuteMarker:Hide()
+    end
+  end
+  wipe(activePlates)
+end
+
+local function RescanAll()
+  if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
+  local ok, plates = pcall(C_NamePlate.GetNamePlates)
+  if not ok or type(plates) ~= "table" then return end
+  for _, plate in ipairs(plates) do
+    local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+    if Readable(unit) and type(unit) == "string" then
+      RefreshUnit(unit)
+    end
+  end
+end
+
+---------------------------------------------------------------------------
+-- Event-only listener (0% CPU when disabled)
+---------------------------------------------------------------------------
+local evFrame = CreateFrame("Frame")
+evFrame:SetScript("OnEvent", function(_, event, arg1)
+  if event == "NAME_PLATE_UNIT_ADDED" then
+    RefreshUnit(arg1)
+  elseif event == "NAME_PLATE_UNIT_REMOVED" then
+    if testUnit == arg1 then testUnit = nil end
+    local plate = activePlates[arg1] or PlateFor(arg1)
+    if plate and plate.ArsenalExecuteMarker then
+      plate.ArsenalExecuteMarker:SetAlpha(0)
+      plate.ArsenalExecuteMarker:Hide()
+    end
+    activePlates[arg1] = nil
+  elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" or event == "UNIT_FACTION" then
+    if activePlates[arg1] or (Readable(arg1) and type(arg1) == "string" and arg1:sub(1, 9) == "nameplate") then
+      RefreshUnit(arg1)
+    end
+  elseif event == "PLAYER_ENTERING_WORLD" then
+    RescanAll()
+  end
+end)
+
+local function UpdateTestPreviewVisual()
+  local style = ActiveStyle()
+  if testUnit then
+    local plate = PlateFor(testUnit)
+    if plate and plate.ArsenalExecuteMarker then
+      ApplyStyleToVisual(plate.ArsenalExecuteMarker, style)
+      AnchorOverlay(plate.ArsenalExecuteMarker, plate)
+    end
+  end
+  if testFrame and testFrame:IsShown() then
+    local yShift = math.max(-20, math.min(36, OffsetY()))
+    if testFrame.marker then
+      ApplyStyleToVisual(testFrame.marker, style)
+      testFrame.marker:ClearAllPoints()
+      testFrame.marker:SetPoint("CENTER", testFrame, "CENTER", 0, 6 + yShift)
+    end
+    if testFrame.caption then
+      testFrame.caption:SetText(string.format("Execute Marker Preview (<%d%% HP, %+d px)", Threshold(), OffsetY()))
+    end
+  end
+end
+
+function E:ApplySettings()
+  EnsureCurve()
+  UpdateTestPreviewVisual()
+  if IsEnabled() then
+    evFrame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+    evFrame:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+    evFrame:RegisterEvent("UNIT_HEALTH")
+    evFrame:RegisterEvent("UNIT_MAXHEALTH")
+    evFrame:RegisterEvent("UNIT_FACTION")
+    evFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+    RescanAll()
+  else
+    evFrame:UnregisterAllEvents()
+    testUnit = nil
+    HideAll()
+    lastEvalMode = "disabled"
+  end
+end
+
+---------------------------------------------------------------------------
+-- 5-second preview: real target nameplate if visible, otherwise sample frame
+---------------------------------------------------------------------------
+local function EnsureTestFrame()
+  if testFrame then return testFrame end
+  local style = ActiveStyle()
+  local f = CreateFrame("Frame", "ArsenalForeverExecutePreview", UIParent)
+  f:SetSize(180, 56)
+  f:SetPoint("TOP", UIParent, "CENTER", 0, 120)
+  f:SetFrameStrata("FULLSCREEN_DIALOG")
+  f:SetFrameLevel(100)
+  f:EnableMouse(false)
+
+  local markerHolder = CreateFrame("Frame", nil, f)
+  markerHolder:SetSize(style.iconSize, style.iconSize)
+  markerHolder:SetPoint("CENTER", f, "CENTER", 0, 6)
+  BuildMarkerVisual(markerHolder, style)
+  f.marker = markerHolder
+
+  local caption = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  caption:SetPoint("TOP", markerHolder, "BOTTOM", 0, -6)
+  caption:SetTextColor(1, 0.88, 0.55)
+  f.caption = caption
+
+  f:Hide()
+  testFrame = f
+  return f
+end
+
+function E:Test()
+  testSeq = testSeq + 1
+  local seq = testSeq
+  local style = ActiveStyle()
+  local pct = Threshold()
+
+  -- Hide previous standalone preview before showing a new one.
+  if testFrame then testFrame:Hide() end
+  if testUnit then
+    local oldUnit = testUnit
+    testUnit = nil
+    if IsEnabled() then
+      RefreshUnit(oldUnit)
+    else
+      local oldPlate = PlateFor(oldUnit)
+      if oldPlate and oldPlate.ArsenalExecuteMarker then
+        oldPlate.ArsenalExecuteMarker:SetAlpha(0)
+        oldPlate.ArsenalExecuteMarker:Hide()
+      end
+    end
+  end
+
+  local targetPlate = PlateFor("target")
+  if targetPlate then
+    local tUnit = targetPlate.namePlateUnitToken or (targetPlate.UnitFrame and targetPlate.UnitFrame.unit)
+    testUnit = (Readable(tUnit) and type(tUnit) == "string") and tUnit or "target"
+    local ov = GetOrCreateOverlay(targetPlate)
+    AnchorOverlay(ov, targetPlate)
+    ov:Show()
+    ov:SetAlpha(1)
+    C_Timer.After(5, function()
+      if seq ~= testSeq then return end
+      local prev = testUnit
+      testUnit = nil
+      if IsEnabled() then
+        RefreshUnit(prev)
+      elseif targetPlate.ArsenalExecuteMarker then
+        targetPlate.ArsenalExecuteMarker:SetAlpha(0)
+        targetPlate.ArsenalExecuteMarker:Hide()
+      end
+    end)
+    return
+  end
+
+  local f = EnsureTestFrame()
+  ApplyStyleToVisual(f.marker, style)
+  f:Show()
+  UpdateTestPreviewVisual()
+  C_Timer.After(5, function()
+    if seq ~= testSeq then return end
+    f:Hide()
+  end)
+end
+
+---------------------------------------------------------------------------
+-- Diagnostics (/af executedebug)
+---------------------------------------------------------------------------
+function E:Debug()
+  local _, styleKey = ActiveStyle()
+  local tracked = 0
+  for _ in pairs(activePlates) do tracked = tracked + 1 end
+  local hasCreateCurve = (C_CurveUtil and C_CurveUtil.CreateCurve) and true or false
+  local hasStep = (Enum and Enum.LuaCurveType and Enum.LuaCurveType.Step ~= nil) and true or false
+  local hasPct = UnitHealthPercent and true or false
+  local curveBuilt = EnsureCurve() and true or false
+
+  ns.Print(string.format(
+    "Execute PoC: enabled=%s threshold=%d%% offsetY=%+d players=%s npcs=%s style=%s mode=%s tracked=%d",
+    tostring(IsEnabled()),
+    Threshold(),
+    OffsetY(),
+    tostring(ns.db and ns.db.execPlayers and true or false),
+    tostring(ns.db and ns.db.execNPCs and true or false),
+    styleKey,
+    lastEvalMode,
+    tracked
+  ))
+  print(string.format(
+    "  API: CreateCurve=%s Step=%s UnitHealthPercent=%s curveBuilt=%s",
+    tostring(hasCreateCurve), tostring(hasStep), tostring(hasPct), tostring(curveBuilt)
+  ))
+
+  if UnitExists("target") then
+    local okAtk, canAtk = pcall(UnitCanAttack, "player", "target")
+    local okDead, dead = pcall(UnitIsDeadOrGhost, "target")
+    local okHp, hp = pcall(UnitHealth, "target")
+    local hpSecret = okHp and issecret(hp) or false
+    local pctSecret = false
+    if hasPct then
+      local okPct, p = pcall(UnitHealthPercent, "target")
+      pctSecret = okPct and issecret(p) or false
+    end
+    local okPl, isPlayer = pcall(UnitIsPlayer, "target")
+    local hasPlate = PlateFor("target") and true or false
+    print(string.format(
+      "  target: canAttack=%s dead=%s isPlayer=%s hpSecret=%s pctSecret=%s hasPlate=%s",
+      okAtk and Readable(canAtk) and tostring(canAtk) or "secret",
+      okDead and Readable(dead) and tostring(dead) or "secret",
+      okPl and Readable(isPlayer) and tostring(isPlayer) or "secret",
+      tostring(hpSecret), tostring(pctSecret), tostring(hasPlate)
+    ))
+  else
+    print("  target: none")
+  end
+end

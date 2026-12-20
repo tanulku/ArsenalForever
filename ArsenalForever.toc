@@ -1,0 +1,53 @@
+## Interface: 16001
+## Title: |cffe7c45bArsenal|r Forever
+## Notes: Range tools, world helpers, and PvP Nemesis ledger for WoW Forever. Type |cffffd100/af|r to open settings or |cffffd100/nemesis|r for your ledger.
+## Author: tanulku
+## Version: @project-version@
+## SavedVariables: ArsenalForeverDB
+## SavedVariablesPerCharacter: ArsenalForeverCharDB
+## IconTexture: Interface\AddOns\ArsenalForever\Media\icon
+## AddonCompartmentFunc: ArsenalForever_OnCompartmentClick
+## AddonCompartmentFuncOnEnter: ArsenalForever_OnCompartmentEnter
+## AddonCompartmentFuncOnLeave: ArsenalForever_OnCompartmentLeave
+
+Core.lua
+Items.lua
+Range.lua
+Priority.lua
+Estimator.lua
+Display.lua
+CastBar.lua
+KillingBlow.lua
+Immunity.lua
+Execute.lua
+Loot.lua
+ItemLock.lua
+MountSwap.lua
+World.lua
+TrackSwap.lua
+Hunter.lua
+
+Nemesis\Core.lua
+Nemesis\Locale.lua
+Nemesis\Constants.lua
+Nemesis\Events.lua
+Nemesis\Debug.lua
+Nemesis\Database.lua
+Nemesis\Rivalry\Rankings.lua
+Nemesis\Rivalry\EncounterHistory.lua
+Nemesis\Rivalry\HateMeter.lua
+Nemesis\Detection\ZoneRules.lua
+Nemesis\Detection\DeathAttribution.lua
+Nemesis\Detection\Proximity.lua
+Nemesis\Detection\Revenge.lua
+Nemesis\UI\Theme.lua
+Nemesis\UI\HateBar.lua
+Nemesis\UI\EnemyList.lua
+Nemesis\UI\EnemyDetails.lua
+Nemesis\UI\MainFrame.lua
+Nemesis\UI\Alerts.lua
+Nemesis\UI\Nameplates.lua
+Nemesis\Commands.lua
+
+Options.lua
+Minimap.lua

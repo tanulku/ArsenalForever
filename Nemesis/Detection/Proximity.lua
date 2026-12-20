@@ -1,0 +1,118 @@
+-- ArsenalForever/Nemesis - Proximity
+-- Matches legitimately visible enemy players (nameplates, target) against the
+-- ledger. Never estimates distance or position: "visible" only means the
+-- client chose to show us that unit.
+
+local ADDON, root = ...
+local ns = root.Nemesis
+
+local P = {}
+ns.Proximity = P
+
+local plateKeys = {}   -- nameplate unit token -> record key
+local alertAt = {}     -- record key -> GetTime() of last alert
+local trackable = true
+
+local function RefreshZone()
+  trackable = ns.ZoneRules:IsTrackable()
+end
+
+local function MaybeAlert(rec)
+  local s = ns.settings
+  if not s.proximityAlerts or rec.muted then return end
+  if not rec.pinned and not ns.Rankings:AtLeast(rec.rank, s.minAlertRank) then return end
+  local now = GetTime()
+  if alertAt[rec.key] and now - alertAt[rec.key] < (s.alertCooldown or 60) then return end
+  alertAt[rec.key] = now
+  ns:Fire("ENEMY_SPOTTED", rec)
+end
+
+-- Returns the matched record for an enemy-player unit, or nil.
+function P:MatchUnit(unit)
+  if not ns.char or not ns.ZoneRules:IsEnemyPlayer(unit) then return nil end
+  local info = ns.Ledger:InfoFromUnit(unit)
+  if not info then return nil end
+  return ns.Ledger:Match(info), info
+end
+
+local function PlateVisible(key, exceptUnit)
+  for unit, k in pairs(plateKeys) do
+    if k == key and unit ~= exceptUnit then return true end
+  end
+  return false
+end
+
+local function Seen(unit, isPlate)
+  local rec, info = P:MatchUnit(unit)
+  -- Arrival = absent -> visible. Targeting or a second plate for an enemy
+  -- whose nameplate is already showing is not a new arrival.
+  local alreadyVisible = rec and PlateVisible(rec.key, isPlate and unit or nil)
+  if isPlate then
+    plateKeys[unit] = rec and rec.key or nil
+  end
+  if not rec then return end
+  if trackable and not rec.synthetic then
+    ns.Rivalry:RecordSighting(rec, info)
+    if not alreadyVisible then MaybeAlert(rec) end
+  end
+  if isPlate then ns:Fire("ENEMY_PLATE", unit, rec) end
+end
+
+function P:RecordForPlate(unit)
+  return ns.Ledger:Get(plateKeys[unit])
+end
+
+-- Re-evaluates visible plates after the ledger changes (no alerts).
+function P:Rescan()
+  if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
+  for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
+    local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+    if unit then
+      local rec = self:MatchUnit(unit)
+      plateKeys[unit] = rec and rec.key or nil
+      ns:Fire(rec and "ENEMY_PLATE" or "ENEMY_PLATE_REMOVED", unit, rec)
+    end
+  end
+end
+
+-- Known enemies the client is currently showing us.
+function P:Nearby()
+  local out, seen = {}, {}
+  for _, key in pairs(plateKeys) do
+    local rec = ns.Ledger:Get(key)
+    if rec and not seen[key] then
+      seen[key] = true
+      out[#out + 1] = rec
+    end
+  end
+  local trec = self:MatchUnit("target")
+  if trec and not seen[trec.key] then out[#out + 1] = trec end
+  table.sort(out, function(a, b) return a.hateScore > b.hateScore end)
+  return out
+end
+
+-- Debug: bypasses cooldown checks.
+function P:ResetCooldowns()
+  wipe(alertAt)
+end
+
+ns:Listen("LOGIN", function()
+  RefreshZone()
+  ns:On("NAME_PLATE_UNIT_ADDED", function(unit) Seen(unit, true) end)
+  ns:On("NAME_PLATE_UNIT_REMOVED", function(unit)
+    plateKeys[unit] = nil
+    ns:Fire("ENEMY_PLATE_REMOVED", unit)
+  end)
+  ns:On("PLAYER_TARGET_CHANGED", function() Seen("target", false) end)
+  ns:On("ZONE_CHANGED_NEW_AREA", RefreshZone)
+  ns:On("ZONE_CHANGED", RefreshZone)
+end)
+
+ns:Listen("ENTERING_WORLD", RefreshZone)
+ns:Listen("SETTINGS_CHANGED", RefreshZone)
+
+ns:Listen("LEDGER_CHANGED", function(_, reason)
+  if reason == "added" or reason == "removed" or reason == "purged" or reason == "death" then
+    ns:Throttle("proximity-rescan", 0.2, function() P:Rescan() end)
+  end
+end)

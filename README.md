@@ -1,0 +1,125 @@
+# Arsenal Forever
+
+**Version:** `0.1.0-beta` (Initial Beta)  
+**Target Client:** World of Warcraft Forever (`Interface: 16001`)  
+**Author:** tanulku  
+**License:** MIT (see [LICENSE](LICENSE))  
+**Status:** Beta — combines all features of **Range Forever** and **Nemesis Forever** into one standalone addon.
+
+> **Upgrading from standalone addons?** Arsenal Forever uses its own folder and SavedVariables (`ArsenalForeverDB` / `ArsenalForeverCharDB`). If you previously ran `RangeForever` or `NemesisForever`, disable them in the AddOns list to prevent duplicate overlays and alerts (Arsenal Forever will print a reminder on login if either is still loaded).
+
+---
+
+## What's Included
+
+Arsenal Forever brings range combat utilities, world gathering helpers, and world-PvP rivalry tracking together under one roof — with a unified settings window (`/af`), a single minimap button, and isolated subsystems so disabled modules register zero game events.
+
+### Combat — Range HUD & Cast Bar
+- **Live Target Distance Counter**: Smoothly estimated whole-yard readout above your character, above your target's nameplate, or both.
+- **Colour Bands & Glow**: Blue in melee range, red in the shot dead zone, green for normal shots, gold for your longest shot (with outer halo), grey out of range, white when the game hides spell ranges.
+- **Friendly & NPC Support**: Properly ignores `nil` item checks, short-circuits secret values (`issecretvalue`), and isolates Hunter/Warlock pet-range spells so friendly players and NPCs update accurately.
+- **10-Slot Ready Icon**: Drag up to 10 spells from your spellbook or action bars. Displays the first spell usable right now (in range, off cooldown, usable). Only listens to `CURSOR_CHANGED` while the panel is visible.
+- **Compact Cast Bar**: Optional cast/channel bar under the counter using the bundled Expressway font and clean textures.
+- **Coordinated Nameplates**: Automatically offsets the nameplate range counter above any active Nemesis rank marker so they never overlap.
+- **Killing Blow Alert**: Banner and optional Northshire Abbey bell on enemy player killing blows (uses readable battleground scoreboard tracking, lifetime stat deltas paired with honourable kills, and secret-safe fallbacks to prevent false NPC triggers).
+- **Enemy Immunity Tracker**: Optional `56 × 56` icon with reverse cooldown swipe and countdown (`10 → 0`, green under 2 s) when a hostile target pops *Divine Shield*, *Divine Protection*, *Ice Block*, *Banish*, *Flask of Petrification*, *Blessing of Protection*, *Limited Invulnerability Potion*, *Grounding Totem*, *Reflectors*, *Free/Living Action Potion*, *Evasion*, *Deterrence*, *Shield Wall*, or *Retaliation* (plus secret-safe `BIG_DEFENSIVE` + `GetAuraDuration` fallback in BGs). Includes a cycling **Test** button.
+- **Low-Health Execute Marker**: Pulsing **Red Skull** overlay above low-HP hostile enemy nameplates (multi-enemy, event-only, secret-safe `C_CurveUtil.CreateCurve()` + `UnitHealthPercent()` piped to `SetAlpha()`, readable fallback). Independent **Players** & **NPCs** checkboxes (both off = disabled, 0% CPU), **HP** threshold (`5%–50%`), live **Height** offset (`−60` to `+100 px`, calibrated `0` baseline), and **Test** preview.
+
+### World — Gathering, Quest Crystal & Mount Swap
+- **Floating World Crystal**: Marks herbs, ore veins, chests, containers, and unfinished quest objective objects in front of you (blue: usable, red: skill too low, black: profession not learned).
+- **Optional Sound Ping**: Configurable cooldown before the same object can ping again.
+- **Compound & Quest Tooltip Matching**: Pre-tokenized quest objectives and `QuestObjective` tooltip scanning catch pickable quest items cleanly without frame-by-frame churn.
+- **Mount Trinket Swap**: Automatically swaps selected trinkets on mount and restores your previous trinkets on dismount or when targeting an enemy while mounted. Defers swaps safely during combat, casting, channeling, or looting.
+- **Herb & Mineral Tracking**: Optional automatic switcher (`2–10 s`, default `3 s`) that alternates *Find Herbs* and *Find Minerals* out of combat when both are known (0% CPU when off or missing either skill). Auto-pauses in combat, casting/looting, dead, or while another tracking spell (like *Track Humanoids*) is active. Includes a safe `/click ArsenalForeverTrackBtn` macro fallback if the client requires a keypress.
+
+### Items — Fast Loot & Item Lock
+- **Fast Loot**: Loots everything from a corpse the moment it opens (hold Shift to view the loot window normally). Only listens to `LOOT_READY` while enabled.
+- **Item Lock**: `Alt+Right-click` bag items to mark them with a padlock and guard against accidental vendor sales (auto-buyback) or destruction.
+
+### Nemesis — World-PvP Rivalry Ledger & PvP Settings
+- **Rivalry Ledger & Hate Meter**: Tracks enemy players who kill you in open-world PvP, calculates hate scores (`0–100`) and ranks (`Stranger` → `Blood Nemesis`), logs encounter history, and supports pinning, muting, notes, manual adjustments, forgiving, and Armory links.
+- **Top-Right `Ledger | Settings` Switch**: Switch between the two-pane Ledger and Nemesis settings right inside the **Nemesis** tab.
+- **Secret-Safe Death Attribution & Revenge**: Never registers restricted `COMBAT_LOG_EVENT_UNFILTERED` or calls protected `C_DeathRecap` APIs. Uses client-visible target/nameplate evidence with confidence labels and an interactive *"Who killed you?"* prompt when ambiguous; tracks revenge kills via `PARTY_KILL`.
+- **Proximity Alerts & Nameplate Markers**: Announces known rivals when the game creates a nameplate or you target them (never guesses distance to hidden enemies) and places a rank marker above their nameplate.
+- **Master Enable Toggle**: Disable Nemesis tracking anytime in `/af` → **Nemesis** → **Settings** to unregister all Nemesis game events and hide markers/alerts while keeping your saved ledger browsable.
+
+### Hunter — Pet Autocast, Keybinds & Dungeon Helper (Hunter-Only Tab)
+- **Standalone Class-Gated Tab**: Pinned to the far right of the tab bar only on Hunter characters — completely hidden with 0 frames, 0 events, and 0% CPU overhead on all other classes.
+- **Smart Pet Autocast (Forever-Safe Read-Only Detection)**: Monitors *Growl* in Battlegrounds, Arenas, Dungeons/Raids, and the Open World (plus optional *Bite* + *Claw* focus dump in PvP and Dungeons) without fighting manual overrides. Because WoW Forever blocks flipping pet autocast from timers/events, it provides a one-click out-of-combat secure **Fix** prompt (`ArsenalForeverPetFixBtn`) and a synced `/click ArsenalForeverPetSyncBtn` macro target.
+- **Mid-Combat Growl Warning**: Shows a `FULLSCREEN_DIALOG` warning banner if Growl is active in PvP or Dungeons (e.g., pet summoned mid-combat), with a **Test Warning** button.
+- **Instant Pet Control Keybinds**: Combat-safe `SecureActionButtonTemplate` override bindings (`AnyDown`) for **Pet Defensive**, **Passive & Recall**, **Mouseover Pet Attack**, and **Pet Move To** — click to capture any key, mouse button, or `Shift+Scroll`, right-click to clear, plus compact **Defaults** (hover tooltip explains the `Shift+Scroll` preset) and **Clear All** buttons.
+- **Pet Training & Dungeon Helper**: One-time chat reminder and live readout for unspent `GetPetTrainingPoints()` (plus pet loyalty when exposed), and an optional Shift+draggable out-of-combat **Dismiss Pet / Eyes of the Beast** bar inside Dungeons and Raids (`Preview Bar` button and `/click ArsenalForeverDismissBtn` / `/click ArsenalForeverEyesBtn` macro targets).
+
+---
+
+## Minimap Button & Controls
+
+| Input | Action |
+| --- | --- |
+| **Left-click** | Open / close Arsenal Forever settings (`/af`) |
+| **Shift + Left-click** | Unlock / lock range indicator & cast bar to drag |
+| **Right-click** | Toggle Nemesis Ledger (`/nemesis`) |
+| **Shift + Right-click** | Add current enemy-player target to Nemesis Ledger |
+| **Drag** | Move the minimap button around the minimap |
+
+Also registered in Blizzard's **AddOn Compartment** menu and **Options → AddOns → Arsenal Forever**.
+
+---
+
+## Slash Commands
+
+### Arsenal Forever (`/af`, `/arsenal`, `/arsenalforever`)
+| Command | Description |
+| --- | --- |
+| `/af` | Toggle the unified settings window (`Combat`, `World`, `Items`, `Nemesis`) |
+| `/af nemesis` (or `/af ledger`) | Open Arsenal Forever directly to the embedded **Nemesis** ledger tab |
+| `/af unlock` / `/af lock` | Unlock or lock the range indicator and cast bar for dragging |
+| `/af reset` | Reset indicator and cast bar back to default positions |
+| `/af list` | Print every range check and answer for your current target |
+| `/af hunter` | Open the Hunter-only tab directly (Hunters only) |
+
+### Nemesis Commands (`/nemesis`, `/nf`)
+| Command | Description |
+| --- | --- |
+| `/nemesis` | Toggle the Nemesis Ledger |
+| `/nemesis settings` | Open Arsenal Forever straight to the **Settings** view inside the **Nemesis** tab |
+| `/nemesis target` | Add or open your current enemy-player target |
+| `/nemesis add <Name-Realm>` | Manually add a player (quote names with spaces) |
+| `/nemesis nearby` | List known enemies currently visible on screen |
+| `/nemesis list` | List top recorded enemies in chat |
+| `/nemesis remove <name>` | Remove an enemy from your ledger |
+| `/nemesis note <name> <text>` | Save a note for an enemy |
+| `/nemesis pin <name>` | Pin or unpin an enemy |
+| `/nemesis testalert` / `testprompt` | Preview alert banner or *"Who killed you?"* prompt |
+
+---
+
+## Installation
+
+1. Copy the `ArsenalForever` folder into `World of Warcraft/_forever_/Interface/AddOns/`.
+2. Disable standalone `RangeForever` and `NemesisForever` if installed.
+3. Launch the game or type `/reload`.
+
+---
+
+## Beta Information & CurseForge Packaging
+
+- **Channel:** Beta (`v0.1.0-beta`)
+- **SavedVariables:** `ArsenalForeverDB` (account-wide, including `ArsenalForeverDB.nemesis`), `ArsenalForeverCharDB` (per character: ready-icon slots, mount trinkets, item locks).
+- **Packaging:** Configured via `.pkgmeta` (`package-as: ArsenalForever`, `manual-changelog: CHANGELOG.md`, ignoring `.github`) and `.github/workflows/release.yml` (`BigWigsMods/packager@v2` triggered on `v*` git tags).
+- **Known Forever `16001` API Limits:** Because WoW Forever ships Midnight-era secret-value rules (`issecretvalue`), `COMBAT_LOG_EVENT_UNFILTERED` and `C_DeathRecap` are never used; enemy identity/target/range reads degrade cleanly when the client hides values in restricted contexts.
+
+---
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for full release notes.
+
+### `0.1.0-beta` (2026-12-20) — Initial Feature List
+- Standalone initial beta combining **Range Forever** (`v0.8.3-beta` + friendly-target, retried BG killing-blow, quest-object, and performance fixes) and **Nemesis Forever** (`v0.1.0`) under `ArsenalForeverDB` / `ArsenalForeverCharDB` (`/af`, `/arsenal`, `/nemesis`, `/nf`).
+- **Combat:** Target distance counter, 10-slot **Spell Priority Icon**, compact **Cast Bar**, **Killing Blow Alert** (moved to **Combat**, with 5 BG scoreboard/NPC/dedupe/HK/seeding fixes), **Enemy Immunity Tracker** (`56 × 56` `FULLSCREEN_DIALOG` icon, reverse swipe & countdown `10 → 0`, green under `2 s`, 17 PvP buffs + secret-safe `BIG_DEFENSIVE` fallback, 6-preset **Test** button), and **Low-Health Execute Marker** (pulsing **Red Skull**, secret-safe curve, **Players**/**NPCs** toggles, **HP** `5%–50%`, live **Height** `−60..+100 px`, calibrated `0` baseline, **Test**).
+- **World:** **World Crystal** (herbs, ore, chests, quest objects), **Herb & Mineral Tracking** switcher (`2–10 s`, `/click ArsenalForeverTrackBtn`), and **Mount Trinket Swap**.
+- **Items:** **Fast Loot** (`Shift` bypass) and **Item Lock** (`Alt+Right-click` padlock, auto-buyback, destroy guard).
+- **Nemesis:** Embedded two-pane Ledger with **`Ledger | Settings`** toggle, shared bottom footer bar (`Killed you / Revenge kills / Enemies`, fixed **Add Target**, **Test Alert**), secret-safe death attribution & revenge tracking, master **Enable Nemesis tracking** toggle, and coordinated nameplate offset.
+- **Hunter (standalone right-aligned class tab, 0% overhead on non-Hunters):** **Smart Pet Autocast** (read-only Forever-safe detection + one-click Fix prompt + `/click ArsenalForeverPetSyncBtn` + mid-combat Growl warning), **Instant Pet Control Keybinds** (4 `AnyDown` override slots, compact **Defaults** + **Clear All**), and **Pet Training & Dungeon Helper** (`GetPetTrainingPoints()` reminder, Shift+draggable **Dismiss Pet / Eyes of the Beast** bar, **Preview Bar**).
+- **UI & Packaging:** Unified `740 × 640` window with header **Minimap button** toggle, pixel-snapped uniform red section underlines, extra horizontal dividers removed, `FULLSCREEN_DIALOG` strata on all alert/test banners & prompts, unified minimap button + AddOn Compartment, and custom emblem artwork.
