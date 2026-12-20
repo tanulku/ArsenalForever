@@ -12,8 +12,21 @@ local ADDON, ns = ...
 local R = {}
 ns.Range = R
 R.attacks = {}      -- your ranged attacks, longest reach first (see Build)
+R.abilities = {}    -- all known active player spells (melee, ranged, heals, utility), for Priority defaults
 R.hostile = false   -- whether the last Measure unit was attackable
 R.spellRange = {}   -- last Measure's target spell range answers, keyed by spell name
+
+-- Auto-attack / filler shoot & throw spells skipped when populating default Priority slots.
+local AUTO_IDS = {
+  [75] = true,    -- Auto Shot
+  [2480] = true,  -- Shoot Bow
+  [2764] = true,  -- Throw
+  [3018] = true,  -- Shoot
+  [5019] = true,  -- Shoot Wand
+  [6603] = true,  -- Auto Attack
+  [7918] = true,  -- Shoot Crossbow
+  [7919] = true,  -- Shoot Gun
+}
 
 local MAX_STEP = 100   -- some spells reach "anywhere"; no attack reaches past the longest item step
 local MELEE = 5        -- yd; melee abilities report range 0, their reach counts as this step
@@ -195,6 +208,8 @@ function R:Build()
   -- spell once. Melee abilities report a range of 0 ("Melee Range"); they are kept too, and
   -- spells with no unit target simply never give a range answer.
   local seen = {}
+  local seenAb = {}
+  wipe(R.abilities)
   for _, id in ipairs(Spellbook()) do
     local info = C_Spell.GetSpellInfo(id)
     if info and not seen[info.name] then
@@ -204,6 +219,39 @@ function R:Build()
       if harm or help then
         spells[#spells + 1] = { id = id, name = info.name, harm = harm, help = help, pet = IsPetSpell(info.name) }
         ReadRanges(spells[#spells])
+      end
+    end
+    if info and info.name and not issecret(info.name) then
+      local harm = C_Spell.IsSpellHarmful(id)
+      local help = C_Spell.IsSpellHelpful(id)
+      local auto = AUTO_IDS[id] and true or false
+      if not auto and C_Spell.IsAutoRepeatSpell then
+        local a = C_Spell.IsAutoRepeatSpell(id)
+        if a and not issecret(a) then auto = true end
+      end
+      if not auto and C_Spell.IsAutoAttackSpell then
+        local a = C_Spell.IsAutoAttackSpell(id)
+        if a and not issecret(a) then auto = true end
+      end
+      local ab = seenAb[info.name]
+      if ab then
+        ab.id = id
+        if harm then ab.harm = true end
+        if help then ab.help = true end
+        if auto then ab.auto = true end
+      else
+        ab = {
+          id = id,
+          name = info.name,
+          harm = harm and true or false,
+          help = help and true or false,
+          pet = IsPetSpell(info.name),
+          min = info.minRange or 0,
+          max = info.maxRange or 0,
+          auto = auto,
+        }
+        seenAb[info.name] = ab
+        R.abilities[#R.abilities + 1] = ab
       end
     end
   end

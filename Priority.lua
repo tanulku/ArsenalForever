@@ -11,6 +11,7 @@ local P = {}
 ns.Priority = P
 
 P.MAX = 10
+local SLOTS_VERSION = 2
 
 local issecret = issecretvalue or function() return false end
 
@@ -32,20 +33,69 @@ end
 -- The spell ID to use for a slot: the rank you know by name, else the stored ID. Cached per slot
 -- (keyed by the slot table, so a swap keeps it) and cleared on every spellbook rebuild (Sync).
 local resolved = setmetatable({}, { __mode = "k" })
--- Hunter traps land at your feet and have no reach the game can check, so they only count in
--- melee range. Matched by name (any rank, any language) from their first ranks.
-local TRAP_IDS = { 1499, 13795, 13809, 13813, 34600 } -- Freezing, Immolation, Frost, Explosive, Snake
-local traps
-local function IsTrap(name)
-  if not traps then
-    traps = {}
-    for _, id in ipairs(TRAP_IDS) do
+-- Point-blank AoE / trap abilities land around you and have no target reach the game can check,
+-- so they only count within their effective yard radius. Matched by localized name from rank-1 IDs.
+local PBAOE_IDS = {
+  -- Hunter traps
+  [1499] = 5,   -- Freezing Trap
+  [13795] = 5,  -- Immolation Trap
+  [13809] = 5,  -- Frost Trap
+  [13813] = 5,  -- Explosive Trap
+  [34600] = 5,  -- Snake Trap
+  -- Warrior
+  [1680] = 8,   -- Whirlwind
+  [6343] = 8,   -- Thunder Clap
+  [1160] = 10,  -- Demoralizing Shout
+  [1161] = 10,  -- Challenging Shout
+  [12323] = 10, -- Piercing Howl
+  -- Paladin
+  [26573] = 8,  -- Consecration
+  [2812] = 10,  -- Holy Wrath
+  -- Mage
+  [122] = 10,   -- Frost Nova
+  [120] = 10,   -- Cone of Cold
+  [1449] = 10,  -- Arcane Explosion
+  [11113] = 10, -- Blast Wave
+  -- Priest
+  [8122] = 8,   -- Psychic Scream
+  [15237] = 10, -- Holy Nova
+  -- Warlock
+  [1949] = 10,  -- Hellfire
+  [5484] = 10,  -- Howl of Terror
+  -- Druid
+  [779] = 5,    -- Swipe
+  [99] = 10,    -- Demoralizing Roar
+  [5209] = 10,  -- Challenging Roar
+  -- Shaman
+  [1535] = 10,  -- Fire Nova Totem
+  [8190] = 8,   -- Magma Totem
+  [2484] = 10,  -- Earthbind Totem
+}
+local pbaoeNames
+local function PbaoeRange(name)
+  if not pbaoeNames then
+    pbaoeNames = {}
+    for id, radius in pairs(PBAOE_IDS) do
       local info = C_Spell.GetSpellInfo(id)
-      if info and info.name then traps[info.name] = true end
+      local n = info and Clean(info.name)
+      if n then pbaoeNames[n] = radius end
     end
   end
-  return name ~= nil and traps[name] == true
+  return name ~= nil and pbaoeNames[name] or nil
 end
+
+-- Curated rank-1 default spell IDs per class (resolved against the character's known spellbook).
+local CLASS_DEFAULTS = {
+  WARRIOR = { 5308, 7384, 6572, 12294, 23881, 23922, 1680, 100, 20252, 6552, 72, 1715, 772, 78, 7386, 355 },
+  ROGUE = { 1833, 408, 1766, 1776, 14251, 53, 8676, 16511, 14278, 1752, 2098, 1943, 8647, 2094 },
+  PALADIN = { 24275, 853, 20473, 20271, 879, 26573, 4987, 1152, 19750, 635, 1022, 633 },
+  PRIEST = { 8092, 589, 2944, 15407, 14914, 585, 527, 8122, 17, 2061, 139, 2060, 2054, 2050 },
+  SHAMAN = { 8042, 17364, 421, 8050, 8056, 403, 370, 8004, 1064, 331, 526, 2870 },
+  MAGE = { 2136, 2139, 120, 122, 11366, 11113, 2948, 116, 133, 5143, 1449, 475 },
+  WARLOCK = { 17877, 6789, 17962, 172, 348, 980, 18265, 5676, 686, 1120, 689, 5782 },
+  DRUID = { 16979, 9005, 6785, 5221, 22568, 1079, 1822, 1082, 6807, 779, 5211, 16857, 8921, 5570, 2912, 5176, 18562, 774, 8936, 5185 },
+}
+local HUNTER_MELEE = { 1495, 19306, 2974, 2973 }
 
 -- Spell facts that never change between rebuilds (harmful, helpful, reach), cached per ID.
 local facts = {}
@@ -53,12 +103,13 @@ local function Facts(id)
   local f = facts[id]
   if f == nil then
     local info = C_Spell.GetSpellInfo(id)
+    local name = info and Clean(info.name)
     f = info and {
-      name = info.name,
+      name = name,
       harmful = C_Spell.IsSpellHarmful(id),
       helpful = C_Spell.IsSpellHelpful(id),
       maxRange = info.maxRange or 0,
-      trap = IsTrap(info.name),
+      pbaoe = PbaoeRange(name),
     } or false
     facts[id] = f
   end
@@ -73,7 +124,13 @@ function P:SpellID(slot)
     id = (info and Clean(info.spellID)) or slot.id or false
     resolved[slot] = id
   end
-  return id or nil
+  if not id then return nil end
+  if C_Spell.GetOverrideSpell then
+    local ok, ov = pcall(C_Spell.GetOverrideSpell, id)
+    ov = ok and Clean(ov) or nil
+    if type(ov) == "number" and ov > 0 then return ov end
+  end
+  return id
 end
 
 function P:Get(i)
@@ -100,46 +157,115 @@ function P:Swap(i, j)
   slots[i], slots[j] = slots[j], slots[i]
 end
 
--- Default: up to 10 of your ranged attacks that have a cooldown worth watching, longest reach
--- first (Auto Shot / Shoot repeat on their own and are left out).
+-- Default: curated combat spells for your class from your known spellbook (preserving Hunter's
+-- longest-reach shot order), topped up with remaining known harmful/helpful abilities.
 function P:Reset()
+  ArsenalForeverCharDB = ArsenalForeverCharDB or {}
+  ArsenalForeverCharDB.slots = ArsenalForeverCharDB.slots or {}
   local slots = ArsenalForeverCharDB.slots
   wipe(slots)
-  local hasMin = false
-  for _, a in ipairs(ns.Range.attacks) do if a.min > 0 then hasMin = true end end
+
+  local abilities = (ns.Range and ns.Range.abilities) or {}
+  local knownByName = {}
+  for _, ab in ipairs(abilities) do
+    if ab.name then knownByName[ab.name] = ab end
+  end
+
+  local used = {}
   local n = 0
-  for _, a in ipairs(ns.Range.attacks) do
-    if n < self.MAX and not a.auto and (not hasMin or a.min > 0) then
-      n = n + 1
-      slots[n] = { name = a.name, id = a.id }
+  local function Add(name, id)
+    if n >= self.MAX or not name or not id or used[name] then return end
+    used[name] = true
+    n = n + 1
+    slots[n] = { name = name, id = id }
+  end
+
+  local function AddFromIDs(ids)
+    if not ids then return end
+    for _, defId in ipairs(ids) do
+      if n >= self.MAX then return end
+      local info = C_Spell.GetSpellInfo(defId)
+      local defName = info and Clean(info.name)
+      local ab = defName and knownByName[defName]
+      if ab then Add(ab.name, ab.id) end
     end
+  end
+
+  local _, classToken = UnitClass and UnitClass("player")
+  if classToken == "HUNTER" then
+    local attacks = (ns.Range and ns.Range.attacks) or {}
+    local hasMin = false
+    for _, a in ipairs(attacks) do if a.min > 0 then hasMin = true end end
+    if hasMin then
+      for _, a in ipairs(attacks) do
+        if not a.auto and a.min > 0 then Add(a.name, a.id) end
+      end
+    end
+    for _, a in ipairs(attacks) do
+      if not a.auto then Add(a.name, a.id) end
+    end
+    AddFromIDs(HUNTER_MELEE)
+    for _, ab in ipairs(abilities) do
+      if not ab.auto and not ab.pet and ab.harm and ab.max < 100 then
+        Add(ab.name, ab.id)
+      end
+    end
+  else
+    AddFromIDs(CLASS_DEFAULTS[classToken])
+    for _, ab in ipairs(abilities) do
+      if n >= self.MAX then break end
+      if not ab.auto and not ab.pet and ab.harm and ab.max < 100 then
+        Add(ab.name, ab.id)
+      end
+    end
+    for _, ab in ipairs(abilities) do
+      if n >= self.MAX then break end
+      if not ab.auto and not ab.pet and ab.help and ab.max > 0 and ab.max < 100 then
+        Add(ab.name, ab.id)
+      end
+    end
+  end
+
+  if n > 0 or next(knownByName) ~= nil then
+    ArsenalForeverCharDB.slotsVersion = SLOTS_VERSION
   end
 end
 
 -- Spells arrive in the spellbook after login; fill the slots once if they are still empty
--- because the spellbook wasn't ready the first time.
+-- or upgrade untouched characters once to the multi-class default set.
 function P:Sync()
   for slot in pairs(resolved) do resolved[slot] = nil end
   wipe(facts)
   local slots = Slots()
-  if next(slots) == nil and not ArsenalForeverCharDB.slotsTouched then self:Reset() end
+  if not ArsenalForeverCharDB.slotsTouched
+      and (next(slots) == nil or ArsenalForeverCharDB.slotsVersion ~= SLOTS_VERSION) then
+    self:Reset()
+  end
 end
 
 function P:Touched()
   ArsenalForeverCharDB.slotsTouched = true
 end
 
--- Can the spell be used on the target right now? state is the counter's colour band, so a melee
--- ability only counts in real melee range.
+local function InCloseRange(radius, state, hi)
+  if state == "melee" then return true end
+  if hi ~= nil and hi <= radius then return true end
+  if radius >= 8 and state == "dead" then return true end
+  return false
+end
+
+-- Can the spell be used on the target right now? state is the counter's colour band and lo/hi
+-- are the measured yard bounds, so melee and point-blank AoE abilities work on every class.
 -- Cheapest checks first: the cooldown lookup comes last, as the game hands back a new table for it.
-local function Usable(id, ready, state, hostile)
+local function Usable(id, ready, state, hostile, lo, hi)
   local f = Facts(id)
   if not f then return false end
   local harmful, maxRange = f.harmful, f.maxRange
-  if f.trap then
-    if not (hostile and state == "melee") then return false end
+  if f.pbaoe then
+    if not (hostile or f.helpful) then return false end
+    if not InCloseRange(f.pbaoe, state, hi) then return false end
   else
-    if harmful and not hostile then return false end
+    if harmful and not f.helpful and not hostile then return false end
     if f.helpful and not harmful and hostile then return false end
     local v = ns.Range and ns.Range.spellRange and ns.Range.spellRange[f.name]
     if v == nil then
@@ -148,11 +274,12 @@ local function Usable(id, ready, state, hostile)
     end
     if v == false or v == 0 then return false end
     if v == nil then
-      -- No answer: a spell with a reach can't be cast on this target; one without (a self buff)
-      -- can always be used.
-      if maxRange ~= 0 or harmful then return false end
-    elseif harmful and maxRange == 0 and state ~= "melee" then
-      -- Some melee abilities answer "in range" at any distance; trust the counter instead.
+      -- No answer: a spell with a reach can't be cast on this target; a harmful range-0 spell
+      -- (unknown PBAoE) needs close range; a self buff (non-harmful, range 0) is always usable.
+      if maxRange ~= 0 then return false end
+      if harmful and not InCloseRange(5, state, hi) then return false end
+    elseif harmful and maxRange == 0 and not InCloseRange(5, state, hi) then
+      -- Some melee abilities answer "in range" at any distance; trust the range reading instead.
       return false
     end
   end
@@ -164,10 +291,10 @@ local function Usable(id, ready, state, hostile)
 end
 
 -- The spell ID to show: the first slot you can use on the target right now.
-function P:Pick(ready, state, hostile)
+function P:Pick(ready, state, hostile, lo, hi)
   local slots = Slots()
   for i = 1, self.MAX do
     local id = self:SpellID(slots[i])
-    if id and Usable(id, ready, state, hostile) then return id end
+    if id and Usable(id, ready, state, hostile, lo, hi) then return id end
   end
 end

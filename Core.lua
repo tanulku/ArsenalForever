@@ -45,9 +45,15 @@ ns.DEFAULTS = {
   mountSwap = true,       -- wear the mount trinkets picked in the Extra tab while mounted (MountSwap.lua)
   mountSwapTarget = true, -- put your own trinkets back when you target an enemy while mounted
   itemLock = true,        -- Alt+Right-click locks bag items against selling and destroying (ItemLock.lua)
+  restockEnabled = false, -- show vendor confirmation popup to restock supplies (Restock.lua)
+  restockBestAmmo = true, -- auto-pick highest usable Arrows/Bullets matching equipped ranged weapon
+  restockAmmoTarget = 1600, -- target count for Best Usable Ammo (200-4800, step 200)
   world = true,           -- a crystal on a useful object near you (World.lua)
   worldSound = false,     -- a ping when the crystal lands on an object
   worldPingAgain = 2,     -- s; the same object pings again only after this long
+  worldMapOpen = false,   -- standalone floating World Map window open state (WorldMap.lua)
+  worldMapWidth = 480,    -- standalone World Map width in px (260-960)
+  worldMapAlpha = 1.0,    -- standalone World Map opacity (0.30-1.00)
   trackSwap = false,             -- alternate Find Herbs & Find Minerals automatically (TrackSwap.lua)
   trackSwapInterval = 3,         -- s; delay between tracking swaps
   hunterGrowlOffPvP = true,      -- auto-disable pet Growl in Battlegrounds & Arenas (Hunter.lua)
@@ -147,7 +153,9 @@ function ns:ApplySettings()
   ns.MountSwap:Update()
   ns.ItemLock:Refresh()
   if ns.Loot then ns.Loot:ApplySettings() end
+  if ns.Restock then ns.Restock:ApplySettings() end
   ns.World:Apply()
+  if ns.WorldMap then ns.WorldMap:ApplySettings() end
   if ns.TrackSwap then ns.TrackSwap:ApplySettings() end
   if ns.Hunter then ns.Hunter:ApplySettings() end
   if ns.Nemesis then ns.Nemesis:SetEnabled(ns.db.nemesisEnabled) end
@@ -338,6 +346,10 @@ SlashCmdList.ARSENALFOREVER = function(msg)
     if ns.Execute then ns.Execute:Debug() end
   elseif msg == "worlddebug" then
     ns.World:Debug()
+  elseif msg == "map" or msg == "worldmap" then
+    if ns.WorldMap then ns.WorldMap:Toggle() end
+  elseif msg == "mapdebug" then
+    if ns.WorldMap then ns.WorldMap:Debug() end
   elseif msg == "trackdebug" then
     if ns.TrackSwap then ns.TrackSwap:Debug() end
   elseif msg == "hunter" then
@@ -348,12 +360,14 @@ SlashCmdList.ARSENALFOREVER = function(msg)
     end
   elseif msg == "hunterdebug" then
     if ns.Hunter then ns.Hunter:Debug() end
+  elseif msg == "restockdebug" then
+    if ns.Restock then ns.Restock:Debug() end
   elseif msg == "" or msg == "settings" or msg == "options" then
     ns.Options:Toggle()
   else
     Print("range tools, world helpers, and PvP Nemesis ledger.")
-    print("  /af - settings   /af nemesis - open Nemesis Ledger   /af unlock / lock / reset - move indicator")
-    print("  /af list - every range check for your target   /af kbdebug - killing blow trace   /af immunedebug - immunity tracker info   /af executedebug - execute marker info   /af worlddebug - world crystal trace   /af trackdebug - tracking switcher info   /af hunterdebug - Hunter pet info")
+    print("  /af - settings   /af map - toggle standalone World Map   /af nemesis - open Nemesis Ledger   /af unlock / lock / reset - move indicator")
+    print("  /af list - every range check for your target   /af kbdebug - killing blow trace   /af immunedebug - immunity tracker info   /af executedebug - execute marker info   /af worlddebug - world crystal trace   /af mapdebug - world map info   /af trackdebug - tracking switcher info   /af restockdebug - vendor restock info   /af hunterdebug - Hunter pet info")
     print("  /nemesis (or /nf) - Nemesis commands (add, target, nearby, list, settings, debug)")
   end
 end

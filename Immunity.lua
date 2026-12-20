@@ -81,7 +81,7 @@ local DEFS = {
   -- Priority 1: Full Immunity
   { ids = { 642, 1020 },         name = "Divine Shield",                  tag = "IMMUNE",      kind = "immune",    prio = 1, icon = "Interface\\Icons\\Spell_Holy_DivineIntervention" },
   { ids = { 498, 5573 },         name = "Divine Protection",              tag = "IMMUNE",      kind = "immune",    prio = 1, icon = "Interface\\Icons\\Spell_Holy_Restoration" },
-  { ids = { 11958, 45438 },      name = "Ice Block",                      tag = "IMMUNE",      kind = "immune",    prio = 1, icon = "Interface\\Icons\\Spell_Frost_Frost" },
+  { ids = { 11958, 27619, 45438 }, name = "Ice Block",                    tag = "IMMUNE",      kind = "immune",    prio = 1, icon = "Interface\\Icons\\Spell_Frost_Frost" },
   { ids = { 710, 18647 },        name = "Banish",                         tag = "IMMUNE",      kind = "immune",    prio = 1, harmful = true, icon = "Interface\\Icons\\Spell_Shadow_Cripple" },
   { ids = { 17624 },             name = "Flask of Petrification",         tag = "IMMUNE",      kind = "immune",    prio = 1, icon = "Interface\\Icons\\INV_Potion_26" },
   -- Priority 2: Physical Immunity
@@ -300,21 +300,29 @@ end
 
 local function ScanFilter(filter, harmful)
   local best, bestTex, bestName, bestStart, bestDur, bestEnd
+  local bestSecretDef, bestSecretAura
   if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
     for i = 1, 40 do
       local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "target", i, filter)
-      if not ok or not aura or issecret(aura) or type(aura) ~= "table" then break end
-      local def = MatchEntry(aura.spellId, aura.name, harmful)
-      if def and (not best or def.prio < best.prio) then
-        local dur = CleanNum(aura.duration)
-        local exp = CleanNum(aura.expirationTime)
-        if dur and exp and dur > 0 and exp > GetTime() then
-          best = def
-          bestTex = (Readable(aura.icon) and aura.icon) or SpellTex(def.ids[1], def.icon)
-          bestName = CleanStr(aura.name) or def.name
-          bestDur = dur
-          bestEnd = exp
-          bestStart = exp - dur
+      if not ok or aura == nil then break end
+      if not issecret(aura) and type(aura) == "table" then
+        local def = MatchEntry(aura.spellId, aura.name, harmful)
+        if def then
+          local dur = CleanNum(aura.duration)
+          local exp = CleanNum(aura.expirationTime)
+          if dur and exp and dur > 0 and exp > GetTime() then
+            if not best or def.prio < best.prio then
+              best = def
+              bestTex = (Readable(aura.icon) and aura.icon) or SpellTex(def.ids[1], def.icon)
+              bestName = CleanStr(aura.name) or def.name
+              bestDur = dur
+              bestEnd = exp
+              bestStart = exp - dur
+            end
+          elseif not bestSecretDef or def.prio < bestSecretDef.prio then
+            bestSecretDef = def
+            bestSecretAura = aura
+          end
         end
       end
     end
@@ -338,7 +346,7 @@ local function ScanFilter(filter, harmful)
       end
     end
   end
-  return best, bestTex, bestName, bestStart, bestDur, bestEnd
+  return best, bestTex, bestName, bestStart, bestDur, bestEnd, bestSecretDef, bestSecretAura
 end
 
 local function ShowReadable(def, tex, name, startT, dur, expT)
@@ -369,6 +377,29 @@ local function ShowReadable(def, tex, name, startT, dur, expT)
   holder:Show()
 end
 
+local function ShowSecretMatched(def, aura)
+  isSecretMode = true
+  activeKind = def.kind
+  activeEnd = nil
+  readyTint = false
+  ApplyKindColor(def.kind)
+  local tex = (Readable(aura.icon) and aura.icon) or SpellTex(def.ids[1], def.icon)
+  if not pcall(icon.SetTexture, icon, tex) then icon:SetTexture(def.icon) end
+  nameText:SetText(CleanStr(aura.name) or def.name)
+  tagText:SetText(def.tag)
+  countText:SetText("")
+  cd:Clear()
+  if C_UnitAuras and C_UnitAuras.GetAuraDuration and cd.SetCooldownFromDurationObject and aura.auraInstanceID ~= nil then
+    local okD, durObj = pcall(C_UnitAuras.GetAuraDuration, "target", aura.auraInstanceID)
+    if okD and durObj then
+      if cd.SetHideCountdownNumbers then cd:SetHideCountdownNumbers(false) end
+      cd:SetReverse(true)
+      pcall(cd.SetCooldownFromDurationObject, cd, durObj)
+    end
+  end
+  holder:Show()
+end
+
 local function ShowSecretBigDefensive(aura)
   isSecretMode = true
   activeKind = "defensive"
@@ -392,12 +423,32 @@ local function ShowSecretBigDefensive(aura)
 end
 
 local function TargetHostile()
-  if not (UnitExists and UnitCanAttack) then return false end
+  if not UnitExists then return false end
   local okE, exists = pcall(UnitExists, "target")
   if not okE or not Readable(exists) or not exists then return false end
-  local okA, hostile = pcall(UnitCanAttack, "player", "target")
-  if not okA or not Readable(hostile) or not hostile then return false end
-  return true
+  if UnitCanAttack then
+    local okA, hostile = pcall(UnitCanAttack, "player", "target")
+    if okA and Readable(hostile) and hostile then return true end
+  end
+  if UnitIsEnemy then
+    local okN, enemy = pcall(UnitIsEnemy, "player", "target")
+    if okN and Readable(enemy) and enemy then return true end
+  end
+  return false
+end
+
+local function FindBigDefensiveAura()
+  if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
+  for _, filter in ipairs({ "HELPFUL|BIG_DEFENSIVE", "BIG_DEFENSIVE" }) do
+    for i = 1, 10 do
+      local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "target", i, filter)
+      if not ok or aura == nil then break end
+      if not issecret(aura) and type(aura) == "table" then
+        return aura
+      end
+    end
+  end
+  return nil
 end
 
 local function Scan()
@@ -407,8 +458,8 @@ local function Scan()
     return
   end
   BuildLookups()
-  local d1, t1, n1, s1, du1, e1 = ScanFilter("HELPFUL", false)
-  local d2, t2, n2, s2, du2, e2 = ScanFilter("HARMFUL", true)
+  local d1, t1, n1, s1, du1, e1, sd1, sa1 = ScanFilter("HELPFUL", false)
+  local d2, t2, n2, s2, du2, e2, sd2, sa2 = ScanFilter("HARMFUL", true)
   if d2 and (not d1 or d2.prio < d1.prio) then
     d1, t1, n1, s1, du1, e1 = d2, t2, n2, s2, du2, e2
   end
@@ -416,13 +467,23 @@ local function Scan()
     ShowReadable(d1, t1, n1, s1, du1, e1)
     return
   end
+  if sd2 and (not sd1 or sd2.prio < sd1.prio) then
+    sd1, sa1 = sd2, sa2
+  end
+  if sd1 and sa1 then
+    ShowSecretMatched(sd1, sa1)
+    return
+  end
   -- WoW Forever secret-safe fallback for instanced PvP (BGs/Arenas)
-  if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
-    local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "target", 1, "BIG_DEFENSIVE")
-    if ok and aura and not issecret(aura) and type(aura) == "table" then
-      ShowSecretBigDefensive(aura)
-      return
+  local bigAura = FindBigDefensiveAura()
+  if bigAura then
+    local matched = MatchEntry(bigAura.spellId, bigAura.name, false)
+    if matched then
+      ShowSecretMatched(matched, bigAura)
+    else
+      ShowSecretBigDefensive(bigAura)
     end
+    return
   end
   ClearDisplay()
 end
@@ -546,9 +607,12 @@ function IM:Debug()
   end
   local bigDef = "none"
   if hostile and C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
-    local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "target", 1, "BIG_DEFENSIVE")
-    if ok and aura ~= nil then
-      bigDef = issecret(aura) and "<secret>" or (CleanStr(aura.name) or "present")
+    for _, filter in ipairs({ "HELPFUL|BIG_DEFENSIVE", "BIG_DEFENSIVE" }) do
+      local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "target", 1, filter)
+      if ok and aura ~= nil then
+        bigDef = filter .. ":" .. (issecret(aura) and "<secret>" or (CleanStr(aura.name) or "present"))
+        break
+      end
     end
   end
   ns.Print(string.format("Immunity: enabled=%s hostileTarget=%s readableBuffs=%d secretBuffs=%d bigDefensive=%s preview=%s",

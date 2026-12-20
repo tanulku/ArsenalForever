@@ -22,8 +22,10 @@ Immunity.lua
 Execute.lua
 Loot.lua
 ItemLock.lua
+Restock.lua
 MountSwap.lua
 World.lua
+WorldMap.lua
 TrackSwap.lua
 Hunter.lua
 

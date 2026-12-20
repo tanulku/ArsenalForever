@@ -132,6 +132,9 @@ local function Ready(id)
   end
   local name = SpellName(id)
   local c = C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(id)
+  if c and c.isEnabled ~= nil and not issecret(c.isEnabled) and (c.isEnabled == false or c.isEnabled == 0) then
+    return false
+  end
   local start, duration = c and c.startTime, c and c.duration
   if not issecret(start) and not issecret(duration) and start ~= nil and duration ~= nil then
     if start == 0 or duration <= 1.5 then
@@ -159,6 +162,7 @@ local casts = CreateFrame("Frame")
 pcall(casts.RegisterUnitEvent, casts, "UNIT_SPELLCAST_SUCCEEDED", "player")
 cdEventsOk = pcall(casts.RegisterEvent, casts, "SPELL_UPDATE_COOLDOWN")
 pcall(casts.RegisterEvent, casts, "SPELLS_CHANGED")
+pcall(casts.RegisterEvent, casts, "UPDATE_SHAPESHIFT_FORM")
 casts:SetScript("OnEvent", function(_, event, _, _, spellID)
   wipe(cdEnd)
   if event ~= "UNIT_SPELLCAST_SUCCEEDED" then return end
@@ -224,7 +228,7 @@ local function Tick(dt)
   clock = GetTime()
   if ns.db.attach ~= "character" then Pin() end
   local lo, hi, state = ns.Range:Measure("target")
-  local pickId = ns.db.icon ~= "off" and ns.Priority:Pick(Ready, state, ns.Range.hostile) or nil
+  local pickId = ns.db.icon ~= "off" and ns.Priority:Pick(Ready, state, ns.Range.hostile, lo, hi) or nil
   if pickId ~= shownIcon then
     shownIcon = pickId
     for _, f in ipairs(counters) do

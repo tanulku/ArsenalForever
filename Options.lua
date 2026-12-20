@@ -44,6 +44,8 @@ local TAB_KEYS = {
   world = 2,
   items = 3,
   extra = 3,
+  restock = 3,
+  worldmap = 2,
   nemesis = 4,
   ledger = 4,
   nemesissettings = 4,
@@ -577,6 +579,20 @@ local SLOT_ROW = SLOT + 32
 
 local function CursorSpell()
   local kind, a, b, c = GetCursorInfo()
+  if kind == "macro" then
+    if type(a) == "number" and GetMacroSpell then
+      local sp = GetMacroSpell(a)
+      if sp ~= nil and not (issecretvalue and issecretvalue(sp)) then
+        if type(sp) == "number" then return sp end
+        if type(sp) == "string" then
+          local info = C_Spell.GetSpellInfo(sp)
+          local id = info and info.spellID
+          if type(id) == "number" and not (issecretvalue and issecretvalue(id)) then return id end
+        end
+      end
+    end
+    return nil
+  end
   if kind ~= "spell" then return nil end
   if type(c) == "number" then return c end
   if type(a) == "number" and C_SpellBook and C_SpellBook.GetSpellBookItemInfo then
@@ -654,7 +670,7 @@ local function SlotBar(parent)
         GameTooltip:AddLine("Right-click to clear. Drag onto another slot to swap.", 0.6, 0.6, 0.6, true)
       else
         GameTooltip:SetText("Empty slot " .. i, 1, 1, 1)
-        GameTooltip:AddLine("Drag a spell here from your spellbook or action bars.", 0.8, 0.8, 0.8, true)
+        GameTooltip:AddLine("Drag a spell or spell macro here from your spellbook or action bars.", 0.8, 0.8, 0.8, true)
       end
       GameTooltip:Show()
     end)
@@ -843,7 +859,7 @@ local function Build()
 
   h = Heading(combatPage, "Range Display & HUD", 18, -102, 318)
   local colors = Track(Check(combatPage, "Colours", "colors",
-    "Blue in melee range, red in the dead zone, green for your shots, gold for your longest shot only, grey beyond. Off: a white number."))
+    "Blue in melee range, red in a minimum-range dead zone, green in spell/shot range, gold for your longest attack only, grey beyond. Off: a white number."))
   colors:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
   local glow = Track(Check(combatPage, "Glow", "glow", "A soft glow behind the number, in its colour."))
   glow:SetPoint("LEFT", colors, "LEFT", 160, 0)
@@ -882,7 +898,7 @@ local function Build()
   note:SetPoint("TOPLEFT", showIcon, "BOTTOMLEFT", 2, -4)
   note:SetWidth(326)
   note:SetSpacing(2)
-  note:SetText("Drag up to 10 spells from your spellbook or action bars. Shows the first usable spell in range (Slot 1 first). Drag slots to swap; right-click to clear.")
+  note:SetText("Drag up to 10 spells or macros (any class: melee, ranged, heals). Shows the first usable spell in range (Slot 1 first). Drag to swap; right-click to clear.")
   local bar = Track(SlotBar(combatPage))
   bar:SetPoint("TOPLEFT", note, "BOTTOMLEFT", 2, -20)
   local slotBtnW = (SLOT_BAR_W - 8) / 2
@@ -892,6 +908,7 @@ local function Build()
     bar:Refresh()
   end)
   resetSlots:SetPoint("TOPLEFT", unlock, "TOPLEFT", 356, 0)
+  AttachTooltip(resetSlots, "Fill the 10 slots with default combat spells for your current class and known spellbook.")
   local clearSlots = Button(combatPage, "Clear all", slotBtnW, function()
     for i = 1, ns.Priority.MAX do ns.Priority:Clear(i) end
     ns.Priority:Touched()
@@ -1040,14 +1057,14 @@ local function Build()
   worldNote:SetSpacing(3)
   worldNote:SetText("A floating crystal hangs over a herb, an ore vein, a chest or an object for an unfinished quest objective. Blue: you can use it. Red: your skill is too low. Black: profession not learned. Hidden in combat.\nIt marks the object your Interact key would use, in front of you (about 15 yards). Your nameplate settings are restored when you turn this off or log out.")
 
-  h = Heading(worldPage, "Herb & Mineral Tracking", 18, -186, 682)
+  h = Heading(worldPage, "Herb & Mineral Tracking", 18, -166, 682)
   local trackOn = Track(Check(worldPage, "Auto-swap Find Herbs & Find Minerals", "trackSwap",
     "Automatically alternates Find Herbs and Find Minerals out of combat when both are learned. Pauses during combat, casting, looting, or when another tracking ability (such as Track Humanoids) is active. Uses 0% CPU when disabled or when either profession is missing."))
-  trackOn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -10)
+  trackOn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
   local trackStep = Track(TrackIntervalStepper(worldPage))
   trackStep:SetPoint("LEFT", trackOn, "LEFT", 340, 0)
   local trackStatus = Text(worldPage, 11, C.INK_MUTED)
-  trackStatus:SetPoint("TOPLEFT", trackOn, "BOTTOMLEFT", 2, -8)
+  trackStatus:SetPoint("TOPLEFT", trackOn, "BOTTOMLEFT", 2, -6)
   trackStatus:SetWidth(672)
   trackStatus:SetSpacing(2)
   function trackStatus:Refresh()
@@ -1060,42 +1077,129 @@ local function Build()
     trackStatus:Refresh()
   end)
 
-  h = Heading(worldPage, "Mount Trinket Swap", 18, -302, 682)
+  h = Heading(worldPage, "Mount Trinket Swap", 18, -266, 682)
   local mountSwap = Track(Check(worldPage, "Swap trinkets when mounted", "mountSwap",
     "Puts on the trinkets below when you mount, and puts your own trinkets back when you dismount."))
-  mountSwap:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -10)
+  mountSwap:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
   local mountTarget = Track(Check(worldPage, "Swap back when I target an enemy", "mountSwapTarget",
     "While mounted, targeting an enemy puts your own trinkets back on before the fight. The game doesn't allow trinket swaps in combat."))
   mountTarget:SetPoint("LEFT", mountSwap, "LEFT", 340, 0)
   local mountNote = Text(worldPage, 11, C.INK_MUTED)
-  mountNote:SetPoint("TOPLEFT", mountSwap, "BOTTOMLEFT", 2, -6)
+  mountNote:SetPoint("TOPLEFT", mountSwap, "BOTTOMLEFT", 2, -4)
   mountNote:SetWidth(670)
   mountNote:SetSpacing(2)
   mountNote:SetText("Drag a trinket (such as Carrot on a Stick) onto a slot below. Swaps blocked by combat, casting, or looting happen the moment they end. Equipping an on-use trinket starts a 30 second cooldown on it. Right-click a slot to clear it.")
   local upper = Track(TrinketSlot(worldPage, 13, "Upper trinket slot"))
-  upper:SetPoint("TOPLEFT", mountNote, "BOTTOMLEFT", 6, -20)
+  upper:SetPoint("TOPLEFT", mountNote, "BOTTOMLEFT", 6, -16)
   local lower = Track(TrinketSlot(worldPage, 14, "Lower trinket slot"))
   lower:SetPoint("LEFT", upper, "LEFT", 340, 0)
 
+  h = Heading(worldPage, "Standalone World Map", 18, -422, 682)
+  local mapToggleBtn = Button(worldPage, "Open Map", 96, function()
+    if ns.WorldMap then ns.WorldMap:Toggle() end
+  end)
+  mapToggleBtn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
+  function mapToggleBtn:Refresh()
+    local open = ns.WorldMap and ns.WorldMap:IsOpen()
+    self:SetText(open and "Close Map" or "Open Map")
+  end
+  AttachTooltip(mapToggleBtn, "Open or close Arsenal Forever's own floating World Map window (leaves Blizzard's M map untouched). Also available via /af map.")
+  Track(mapToggleBtn)
+
+  local mapSize = CreateFrame("Frame", nil, worldPage)
+  mapSize:SetSize(156, 24)
+  mapSize:SetPoint("LEFT", mapToggleBtn, "RIGHT", 20, 0)
+  mapSize:EnableMouse(true)
+  local mapSizeLbl = Text(mapSize, 12, C.INK)
+  mapSizeLbl:SetPoint("LEFT")
+  mapSizeLbl:SetText("Width")
+  local mapSizePlus = Button(mapSize, "+", 24)
+  mapSizePlus:SetPoint("RIGHT")
+  local mapSizeVal = Text(mapSize, 12, C.INK, false, "CENTER")
+  mapSizeVal:SetWidth(52)
+  mapSizeVal:SetPoint("RIGHT", mapSizePlus, "LEFT", -4, 0)
+  local mapSizeMinus = Button(mapSize, "-", 24)
+  mapSizeMinus:SetPoint("RIGHT", mapSizeVal, "LEFT", -4, 0)
+  function mapSize:Refresh()
+    local w = (ns.db and tonumber(ns.db.worldMapWidth)) or 480
+    mapSizeVal:SetText(math.floor(w + 0.5) .. "px")
+  end
+  local function BumpMapWidth(d)
+    local cur = (ns.db and tonumber(ns.db.worldMapWidth)) or 480
+    if ns.WorldMap then ns.WorldMap:SetWidth(cur + d) end
+  end
+  mapSizeMinus:SetScript("OnClick", function() BumpMapWidth(-40) end)
+  mapSizePlus:SetScript("OnClick", function() BumpMapWidth(40) end)
+  AttachTooltip(mapSize, "Standalone World Map width (260–960 px). You can also drag the gold bottom-right corner grip on the map window.")
+  Track(mapSize)
+
+  local mapAlpha = CreateFrame("Frame", nil, worldPage)
+  mapAlpha:SetSize(166, 24)
+  mapAlpha:SetPoint("LEFT", mapSize, "RIGHT", 20, 0)
+  mapAlpha:EnableMouse(true)
+  local mapAlphaLbl = Text(mapAlpha, 12, C.INK)
+  mapAlphaLbl:SetPoint("LEFT")
+  mapAlphaLbl:SetText("Opacity")
+  local mapAlphaPlus = Button(mapAlpha, "+", 24)
+  mapAlphaPlus:SetPoint("RIGHT")
+  local mapAlphaVal = Text(mapAlpha, 12, C.INK, false, "CENTER")
+  mapAlphaVal:SetWidth(46)
+  mapAlphaVal:SetPoint("RIGHT", mapAlphaPlus, "LEFT", -4, 0)
+  local mapAlphaMinus = Button(mapAlpha, "-", 24)
+  mapAlphaMinus:SetPoint("RIGHT", mapAlphaVal, "LEFT", -4, 0)
+  function mapAlpha:Refresh()
+    local pct = math.floor(((ns.db and tonumber(ns.db.worldMapAlpha)) or 1.0) * 100 + 0.5)
+    mapAlphaVal:SetText(pct .. "%")
+  end
+  local function BumpMapAlpha(d)
+    local cur = math.floor(((ns.db and tonumber(ns.db.worldMapAlpha)) or 1.0) * 100 + 0.5)
+    if ns.WorldMap then ns.WorldMap:SetAlphaPct(cur + d) end
+  end
+  mapAlphaMinus:SetScript("OnClick", function() BumpMapAlpha(-5) end)
+  mapAlphaPlus:SetScript("OnClick", function() BumpMapAlpha(5) end)
+  AttachTooltip(mapAlpha, "Standalone World Map opacity (30%–100%, in 5% steps). Also adjustable with - / + in the map window's header.")
+  Track(mapAlpha)
+
+  local mapReset = Button(worldPage, "Reset", 66, function()
+    if ns.WorldMap then ns.WorldMap:Reset() end
+  end)
+  mapReset:SetPoint("LEFT", mapAlpha, "RIGHT", 20, 0)
+  AttachTooltip(mapReset, "Reset standalone World Map size (480 px), opacity (100%), and position.")
+
+  local mapNote = Text(worldPage, 11, C.INK_MUTED)
+  mapNote:SetPoint("TOPLEFT", mapToggleBtn, "BOTTOMLEFT", 2, -6)
+  mapNote:SetWidth(676)
+  mapNote:SetText("Separate floating window (/af map) — leaves Blizzard's M map untouched. Drag to move, drag corner grip to resize, Right-click map to zoom out.")
+
+  if ns.WorldMap then
+    ns.WorldMap.OnStateChanged = function()
+      if frame and frame:IsShown() then
+        mapToggleBtn:Refresh()
+        mapSize:Refresh()
+        mapAlpha:Refresh()
+      end
+    end
+  end
+
   -------------------------------------------------------------------------
-  -- Tab 3: Items (Fast loot + Item lock)
+  -- Tab 3: Items (Fast loot + Item lock + Vendor restock)
   -------------------------------------------------------------------------
   local itemsPage = NewPage()
 
   h = Heading(itemsPage, "Looting", 18, -14, 682)
   local fastLoot = Track(Check(itemsPage, "Fast loot", "fastLoot",
     "Takes everything from a corpse the moment you open it, without waiting for the loot window. Hold Shift (your auto loot key) to see the loot window instead. Addons can't open several corpses at once: you still open each one."))
-  fastLoot:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -10)
+  fastLoot:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
   local lootNote = Text(itemsPage, 11, C.INK_MUTED)
   lootNote:SetPoint("TOPLEFT", fastLoot, "BOTTOMLEFT", 2, -4)
   lootNote:SetWidth(670)
   lootNote:SetSpacing(2)
   lootNote:SetText("Takes everything from a corpse the moment it opens, without waiting for the loot window. Hold Shift to see the loot window instead.")
 
-  h = Heading(itemsPage, "Item Lock", 18, -134, 682)
+  h = Heading(itemsPage, "Item Lock", 18, -122, 682)
   local itemLock = Track(Check(itemsPage, "Lock items with Alt+Right-click", "itemLock",
     "Alt+Right-click an item in your bags to lock or unlock it. A locked item can't be sold to a vendor or destroyed."))
-  itemLock:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -10)
+  itemLock:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
   local lockNote = Text(itemsPage, 11, C.INK_MUTED)
   lockNote:SetPoint("TOPLEFT", itemLock, "BOTTOMLEFT", 2, -4)
   lockNote:SetWidth(670)
@@ -1105,7 +1209,7 @@ local function Build()
     ns.ItemLock:UnlockAll()
     O.lockCount:Refresh()
   end)
-  unlockAll:SetPoint("TOPLEFT", lockNote, "BOTTOMLEFT", 0, -12)
+  unlockAll:SetPoint("TOPLEFT", lockNote, "BOTTOMLEFT", 0, -8)
   local lockCount = Text(itemsPage, 12, C.INK)
   lockCount:SetPoint("LEFT", unlockAll, "RIGHT", 10, 0)
   function lockCount:Refresh()
@@ -1113,6 +1217,50 @@ local function Build()
     self:SetText(n == 1 and "1 item locked" or (n .. " items locked"))
   end
   O.lockCount = Track(lockCount)
+
+  h = Heading(itemsPage, "Vendor Restock", 18, -256, 682)
+  local restockOn = Track(Check(itemsPage, "Vendor restock popup", "restockEnabled",
+    "Opens a confirmation popup whenever you visit a vendor that stocks items you need, showing each item's name, quantity, line price, and total cost before buying. Hold Shift when opening a vendor to skip."))
+  restockOn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -10)
+
+  local restockAmmo = Track(Check(itemsPage, "Best usable", "restockBestAmmo",
+    "Automatically selects the highest usable tier of supported supplies sold by the vendor without downgrading higher-tier supplies already equipped, and auto-fills matching specialty bags to capacity."))
+  restockAmmo:SetPoint("LEFT", restockOn, "LEFT", 210, 0)
+
+  local restockStatus
+  local function RefreshRestockUI()
+    if restockStatus then restockStatus:Refresh() end
+  end
+
+  local testRestock = Button(itemsPage, "Test Popup", 88, function()
+    if ns.Restock then ns.Restock:TestPopup() end
+  end)
+  testRestock:SetPoint("LEFT", restockOn, "LEFT", 594, 0)
+  AttachTooltip(testRestock, "Preview the vendor confirmation popup with sample supplies, quantity, and pricing (spends no gold).")
+
+  local restockNote = Text(itemsPage, 11, C.INK_MUTED)
+  restockNote:SetPoint("TOPLEFT", restockOn, "BOTTOMLEFT", 2, -8)
+  restockNote:SetWidth(676)
+  restockNote:SetSpacing(2)
+  restockNote:SetText("Opens a confirmation popup at vendors listing each item, quantity, and price before buying. Detects specialty bags (Reagent Bags, Quivers, Ammo Pouches, and profession bags), auto-fills matching specialty bags to capacity without downgrading equipped tiers, and routes purchases into them. Hold Shift when opening a vendor to skip.")
+
+  restockStatus = Text(itemsPage, 11, C.INK)
+  restockStatus:SetPoint("TOPLEFT", restockNote, "BOTTOMLEFT", 0, -10)
+  restockStatus:SetWidth(676)
+  function restockStatus:Refresh()
+    self:SetText(ns.Restock and ns.Restock:StatusText() or "")
+  end
+  Track(restockStatus)
+
+  restockOn:HookScript("OnClick", RefreshRestockUI)
+  restockAmmo:HookScript("OnClick", RefreshRestockUI)
+  if ns.Restock then
+    ns.Restock.OnStateChanged = function()
+      if frame and frame:IsShown() then
+        RefreshRestockUI()
+      end
+    end
+  end
 
   -------------------------------------------------------------------------
   -- Tab 4: Nemesis (top-right Ledger | Settings pill + Nemesis Settings)
