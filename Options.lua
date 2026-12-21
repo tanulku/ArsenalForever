@@ -573,9 +573,10 @@ local function HeightStepper(parent)
   return f
 end
 
-local SLOT, SLOT_COLS, SLOT_BAR_W = 40, 5, 306
-local SLOT_GAP = (SLOT_BAR_W - SLOT_COLS * SLOT) / (SLOT_COLS - 1)
-local SLOT_ROW = SLOT + 32
+local SLOT = 40
+local PRIO_SLOT, SLOT_COLS, SLOT_BAR_W = 36, 5, 316
+local SLOT_GAP = (SLOT_BAR_W - SLOT_COLS * PRIO_SLOT) / (SLOT_COLS - 1)
+local SLOT_ROW = PRIO_SLOT + 20
 
 local function CursorSpell()
   local kind, a, b, c = GetCursorInfo()
@@ -628,13 +629,13 @@ local function SlotBar(parent)
 
   for i = 1, ns.Priority.MAX do
     local b = CreateFrame("Button", nil, f)
-    b:SetSize(SLOT, SLOT)
-    b:SetPoint("TOPLEFT", (i - 1) % SLOT_COLS * (SLOT + SLOT_GAP), -math.floor((i - 1) / SLOT_COLS) * SLOT_ROW)
+    b:SetSize(PRIO_SLOT, PRIO_SLOT)
+    b:SetPoint("TOPLEFT", (i - 1) % SLOT_COLS * (PRIO_SLOT + SLOT_GAP), -math.floor((i - 1) / SLOT_COLS) * SLOT_ROW)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b:RegisterForDrag("LeftButton")
     local bg = b:CreateTexture(nil, "OVERLAY")
     bg:SetTexture("Interface\\Buttons\\UI-Quickslot2")
-    local pad = math.floor(SLOT * 11 / 40 + 0.5)
+    local pad = math.floor(PRIO_SLOT * 11 / 40 + 0.5)
     bg:SetPoint("TOPLEFT", -pad, pad)
     bg:SetPoint("BOTTOMRIGHT", pad, -pad)
     b.icon = b:CreateTexture(nil, "ARTWORK")
@@ -642,7 +643,7 @@ local function SlotBar(parent)
     b.icon:SetPoint("BOTTOMRIGHT", -3, 3)
     b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-    b.num = Text(b, 12, C.INK, false, "CENTER")
+    b.num = Text(b, 11, C.INK, false, "CENTER")
     b.num:SetPoint("TOP", b, "BOTTOM", 0, -2)
     b.num:SetText(i)
 
@@ -898,23 +899,15 @@ local function Build()
   note:SetPoint("TOPLEFT", showIcon, "BOTTOMLEFT", 2, -4)
   note:SetWidth(326)
   note:SetSpacing(2)
-  note:SetText("Drag up to 10 spells or macros (any class: melee, ranged, heals). Shows the first usable spell in range (Slot 1 first). Drag to swap; right-click to clear.")
+  note:SetText("Drag up to 10 spells or macros (Slot 1 first). Drag to swap; right-click to clear.")
   local bar = Track(SlotBar(combatPage))
-  bar:SetPoint("TOPLEFT", note, "BOTTOMLEFT", 2, -20)
-  local slotBtnW = (SLOT_BAR_W - 8) / 2
-  local resetSlots = Button(combatPage, "Reset slots", slotBtnW, function()
-    ns.Priority:Reset()
-    ArsenalForeverCharDB.slotsTouched = nil
-    bar:Refresh()
-  end)
-  resetSlots:SetPoint("TOPLEFT", unlock, "TOPLEFT", 356, 0)
-  AttachTooltip(resetSlots, "Fill the 10 slots with default combat spells for your current class and known spellbook.")
-  local clearSlots = Button(combatPage, "Clear all", slotBtnW, function()
+  bar:SetPoint("TOPLEFT", note, "BOTTOMLEFT", 2, -12)
+  local clearSlots = Button(combatPage, "Clear all", 86, function()
     for i = 1, ns.Priority.MAX do ns.Priority:Clear(i) end
     ns.Priority:Touched()
     bar:Refresh()
   end)
-  clearSlots:SetPoint("LEFT", resetSlots, "RIGHT", 8, 0)
+  clearSlots:SetPoint("LEFT", showIcon, "LEFT", 240, 0)
 
   h = Heading(combatPage, "Killing Blow Alert", 18, -346, 318)
   local kill = Track(Check(combatPage, "Killing blow alert", "killAlert",
@@ -926,7 +919,7 @@ local function Build()
     "Ring the Northshire Abbey bell with the alert."))
   killSound:SetPoint("TOPLEFT", kill, "BOTTOMLEFT", 0, -4)
 
-  h = Heading(combatPage, "Enemy Immunity Tracker", 374, -346, 326)
+  h = Heading(combatPage, "Enemy Immunity Tracker", 374, -222, 326)
   local immuneCheck = Track(Check(combatPage, "Show immunity countdown", "enemyImmune",
     "Shows a 56x56 icon with a reverse countdown and radial swipe when your target pops Divine Shield, Ice Block, BoP, LIP, Evasion, Deterrence, Shield Wall, Reflectors, or Grounding Totem. Shift+Drag or /af unlock to move."))
   immuneCheck:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
@@ -941,26 +934,26 @@ local function Build()
   immuneNote:SetSpacing(2)
   immuneNote:SetText("Bubble, Ice Block, BoP, LIP, Evasion, Deterrence, Shield Wall & more.")
 
-  h = Heading(combatPage, "Low-Health Execute Marker", 18, -438, 682)
+  h = Heading(combatPage, "Low-Health Execute Marker", 374, -346, 326)
   local execPlayers = Track(Check(combatPage, "Players", "execPlayers",
     "Show the pulsing Red Skull above low-health enemy players. Uncheck both Players and NPCs to turn off (0% CPU)."))
   execPlayers:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
 
   local execNPCs = Track(Check(combatPage, "NPCs", "execNPCs",
     "Show the pulsing Red Skull above low-health hostile NPCs and mobs. Uncheck both Players and NPCs to turn off (0% CPU)."))
-  execNPCs:SetPoint("LEFT", execPlayers, "LEFT", 84, 0)
+  execNPCs:SetPoint("LEFT", execPlayers, "LEFT", 96, 0)
 
   local execPct = CreateFrame("Frame", nil, combatPage)
-  execPct:SetSize(152, 24)
-  execPct:SetPoint("LEFT", execPlayers, "LEFT", 178, 0)
+  execPct:SetSize(322, 24)
+  execPct:SetPoint("TOPLEFT", execPlayers, "BOTTOMLEFT", 4, -4)
   execPct:EnableMouse(true)
   local execPctLbl = Text(execPct, 12, C.INK)
   execPctLbl:SetPoint("LEFT")
-  execPctLbl:SetText("HP")
+  execPctLbl:SetText("HP threshold")
   local execPlus = Button(execPct, "+", 24)
   execPlus:SetPoint("RIGHT")
   local execVal = Text(execPct, 12, C.INK, false, "CENTER")
-  execVal:SetWidth(40)
+  execVal:SetWidth(76)
   execVal:SetPoint("RIGHT", execPlus, "LEFT", -6, 0)
   local execMinus = Button(execPct, "-", 24)
   execMinus:SetPoint("RIGHT", execVal, "LEFT", -6, 0)
@@ -985,16 +978,16 @@ local function Build()
   Track(execPct)
 
   local execHeight = CreateFrame("Frame", nil, combatPage)
-  execHeight:SetSize(178, 24)
-  execHeight:SetPoint("LEFT", execPlayers, "LEFT", 368, 0)
+  execHeight:SetSize(322, 24)
+  execHeight:SetPoint("TOPLEFT", execPct, "BOTTOMLEFT", 0, -4)
   execHeight:EnableMouse(true)
   local execHLbl = Text(execHeight, 12, C.INK)
   execHLbl:SetPoint("LEFT")
-  execHLbl:SetText("Height")
+  execHLbl:SetText("Marker height")
   local execHPlus = Button(execHeight, "+", 24)
   execHPlus:SetPoint("RIGHT")
   local execHVal = Text(execHeight, 12, C.INK, false, "CENTER")
-  execHVal:SetWidth(44)
+  execHVal:SetWidth(76)
   execHVal:SetPoint("RIGHT", execHPlus, "LEFT", -6, 0)
   local execHMinus = Button(execHeight, "-", 24)
   execHMinus:SetPoint("RIGHT", execHVal, "LEFT", -6, 0)
@@ -1030,8 +1023,12 @@ local function Build()
   local testExec = Button(combatPage, "Test", 74, function()
     if ns.Execute then ns.Execute:Test() end
   end)
-  testExec:SetPoint("LEFT", execPlayers, "LEFT", 608, 0)
+  testExec:SetPoint("LEFT", execPlayers, "LEFT", 252, 0)
   AttachTooltip(testExec, "Preview the Red Skull execute marker on your target's nameplate (or centered on screen) for 5 seconds.")
+
+  local execLock = Track(Check(combatPage, "Lock enemy nameplates on", "execLockNameplates",
+    "Forces enemy nameplates ON and blocks your V / Ctrl+V toggle shortcuts so you can't turn them off by accident. Uncheck anytime to restore normal shortcuts (changes made in combat apply right after combat)."))
+  execLock:SetPoint("TOPLEFT", execHeight, "BOTTOMLEFT", -4, -6)
 
   -------------------------------------------------------------------------
   -- Tab 2: World (World crystal + Mount trinket swap)

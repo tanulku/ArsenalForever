@@ -48,12 +48,15 @@ function M.Icon(id)
   return GetItemIcon and GetItemIcon(id)
 end
 
+local SyncEvents
+
 function M:Get(slot)
   return CharDB().mountTrinkets[slot]
 end
 
 function M:Set(slot, id)
   CharDB().mountTrinkets[slot] = id
+  if SyncEvents then SyncEvents() end
   self:Update()
 end
 
@@ -81,6 +84,7 @@ end
 
 function M:Update()
   if not ns.db then return end
+  if SyncEvents then SyncEvents() end
   -- PLAYER_REGEN_ENABLED and PLAYER_UNGHOST / PLAYER_ALIVE call back once a swap can happen.
   if InCombatLockdown() or UnitIsDeadOrGhost("player") then return end
   local want = self:Wanted()
@@ -142,9 +146,15 @@ function M:Update()
       M:Update()
     end)
   end
+  if SyncEvents then SyncEvents() end
 end
 
+local MOUNT_EVENTS = { "PLAYER_ENTERING_WORLD", "PLAYER_MOUNT_DISPLAY_CHANGED",
+  "PLAYER_REGEN_ENABLED", "PLAYER_UNGHOST", "PLAYER_ALIVE", "LOOT_CLOSED", "BAG_UPDATE_DELAYED" }
+local MOUNT_UNIT_EVENTS = { "UNIT_AURA", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
+  "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_CHANNEL_STOP" }
 local mounted
+local eventsOn, targetEvOn = false, false
 local f = CreateFrame("Frame")
 f:SetScript("OnEvent", function(_, event)
   if event == "UNIT_AURA" or event == "PLAYER_MOUNT_DISPLAY_CHANGED" then
@@ -154,11 +164,23 @@ f:SetScript("OnEvent", function(_, event)
   end
   M:Update()
 end)
-for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_MOUNT_DISPLAY_CHANGED", "PLAYER_TARGET_CHANGED",
-  "PLAYER_REGEN_ENABLED", "PLAYER_UNGHOST", "PLAYER_ALIVE", "LOOT_CLOSED", "BAG_UPDATE_DELAYED" }) do
-  pcall(f.RegisterEvent, f, ev)
-end
-for _, ev in ipairs({ "UNIT_AURA", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
-  "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_CHANNEL_STOP" }) do
-  pcall(f.RegisterUnitEvent, f, ev, "player")
+SyncEvents = function()
+  local c = CharDB()
+  local hasSaved = next(c.mountSaved) ~= nil
+  local hasTrinkets = next(c.mountTrinkets) ~= nil
+  local wantEvents = ((ns.db and ns.db.mountSwap and hasTrinkets) or hasSaved) and true or false
+  local wantTarget = (wantEvents and ns.db and ns.db.mountSwap and ns.db.mountSwapTarget and hasTrinkets) and true or false
+  if wantEvents == eventsOn and wantTarget == targetEvOn then return end
+  eventsOn, targetEvOn = wantEvents, wantTarget
+  f:UnregisterAllEvents()
+  if not wantEvents then return end
+  for _, ev in ipairs(MOUNT_EVENTS) do
+    pcall(f.RegisterEvent, f, ev)
+  end
+  for _, ev in ipairs(MOUNT_UNIT_EVENTS) do
+    pcall(f.RegisterUnitEvent, f, ev, "player")
+  end
+  if wantTarget then
+    pcall(f.RegisterEvent, f, "PLAYER_TARGET_CHANGED")
+  end
 end

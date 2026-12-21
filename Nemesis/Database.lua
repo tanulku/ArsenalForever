@@ -129,6 +129,15 @@ function Ledger:FindByGUID(guid)
   return self:Get(byGUID[guid])
 end
 
+function Ledger:HasPotentialMatch(guid, name)
+  if guid and byGUID[guid] then return true end
+  if name then
+    local nk = NameKey(name)
+    if nk and byName[nk] then return true end
+  end
+  return false
+end
+
 -- All records whose name (or name+realm, or key) matches `text`, case-insensitive.
 -- Synthetic test records only match when `synthetic` is true.
 function Ledger:FindByName(text, synthetic)

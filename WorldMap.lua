@@ -20,7 +20,8 @@ local HEADER_H = 24
 local HEADER_FADE_IN = 0.16
 local HEADER_FADE_OUT = 0.25
 local DEFAULT_ASPECT = 668 / 1002
-local UPDATE_EVERY = 0.15
+local UPDATE_EVERY = 0.25
+local BG_LIVE_REFRESH_EVERY = 0.5
 local BG_POI_REFRESH_EVERY = 1.5
 
 local FONT = "Interface\\AddOns\\ArsenalForever\\Media\\fonts\\ExpresswayFree.ttf"
@@ -66,6 +67,12 @@ local function ApplyMapMask(tex)
     pcall(tex.AddMaskTexture, tex, mapMask)
   end
 end
+
+local function ConfigureTileTexture(tex)
+  if not tex then return end
+  if tex.SetSnapToPixelGrid then tex:SetSnapToPixelGrid(false) end
+  if tex.SetTexelSnappingBias then tex:SetTexelSnappingBias(0) end
+end
 local unitPosActive = false
 local unitPosErr = nil
 local tilePool = {}
@@ -77,6 +84,9 @@ local groupPins = {}
 local lastPoiCount, lastFlagCount, lastVehicleCount = 0, 0, 0
 local lastPoiSample = "none"
 local poiRefreshAccum = 0
+local liveRefreshAccum = 0
+local inBG = false
+local lastCoordKey = nil
 local ticker = nil
 local viewingMapID = nil
 local followPlayer = true
@@ -151,6 +161,40 @@ local function HideGroupPins()
   for _, p in ipairs(groupPins) do p:Hide() end
 end
 
+local function RefreshZoneKind()
+  inBG = InBattleground()
+  if not inBG and (lastFlagCount > 0 or lastVehicleCount > 0) then
+    HideFlags()
+    HideVehicles()
+  end
+end
+
+local function UnitMapXY(mapID, unit)
+  if not (mapID and C_Map and C_Map.GetPlayerMapPosition) then return nil, nil end
+  local ok, pos = pcall(C_Map.GetPlayerMapPosition, mapID, unit)
+  if not (ok and not issecret(pos) and pos and pos.GetXY) then return nil, nil end
+  local okXY, x, y = pcall(pos.GetXY, pos)
+  if not okXY then return nil, nil end
+  x, y = CleanNum(x), CleanNum(y)
+  if x and y and x > 0 and x < 1 and y > 0 and y < 1 then
+    return x, y
+  end
+  return nil, nil
+end
+
+local function UpdateHeaderCoords()
+  if not (headerCoords and viewingMapID) then return end
+  local px, py = UnitMapXY(viewingMapID, "player")
+  local key = px and py and (math.floor(px * 1000 + 0.5) * 10000 + math.floor(py * 1000 + 0.5)) or false
+  if key == lastCoordKey then return end
+  lastCoordKey = key
+  if px and py then
+    headerCoords:SetText(string.format("%.1f, %.1f", px * 100, py * 100))
+  else
+    headerCoords:SetText("")
+  end
+end
+
 local function HeaderFadeOnUpdate(self, elapsed)
   if headerAlpha < headerTarget then
     headerAlpha = math.min(headerTarget, headerAlpha + elapsed / HEADER_FADE_IN)
@@ -174,6 +218,8 @@ local function UpdateHeaderHover()
   if want == 1 and not headerBar:IsShown() then
     headerBar:SetAlpha(headerAlpha)
     headerBar:Show()
+    lastCoordKey = nil
+    UpdateHeaderCoords()
   end
   if headerAlpha ~= headerTarget then
     headerBar:SetScript("OnUpdate", HeaderFadeOnUpdate)
@@ -209,6 +255,14 @@ local function RenderOverlays(mapID, lw, lh, cw, ch)
         local numWide = math.ceil(ow / TILE)
         local numTall = math.ceil(oh / TILE)
         local subLayer = (info.isDrawOnTopLayer and 3) or 1
+        local oColX = {}
+        for k = 0, numWide do
+          oColX[k] = (ox + math.min(k * TILE, ow)) * sx
+        end
+        local oRowY = {}
+        for j = 0, numTall do
+          oRowY[j] = (oy + math.min(j * TILE, oh)) * sy
+        end
         for j = 1, numTall do
           local pxH, fileH
           if j < numTall then
@@ -235,15 +289,16 @@ local function RenderOverlays(mapID, lw, lh, cw, ch)
               local t = overlayPool[used]
               if not t then
                 t = mapCanvas:CreateTexture(nil, "ARTWORK", nil, 1)
+                ConfigureTileTexture(t)
                 ApplyMapMask(t)
                 overlayPool[used] = t
               end
               t:SetDrawLayer("ARTWORK", subLayer)
-              t:SetTexture(fileID)
+              t:SetTexture(fileID, "CLAMP", "CLAMP")
               t:SetTexCoord(0, pxW / fileW, 0, pxH / fileH)
               t:ClearAllPoints()
-              t:SetPoint("TOPLEFT", mapCanvas, "TOPLEFT", (ox + (k - 1) * TILE) * sx, -(oy + (j - 1) * TILE) * sy)
-              t:SetSize(pxW * sx + 0.5, pxH * sy + 0.5)
+              t:SetPoint("TOPLEFT", mapCanvas, "TOPLEFT", oColX[k - 1], -oRowY[j - 1])
+              t:SetPoint("BOTTOMRIGHT", mapCanvas, "TOPLEFT", oColX[k], -oRowY[j])
               t:Show()
             end
           end
@@ -496,6 +551,10 @@ local function RenderBattlefieldVehicles(mapID, cw, ch)
 end
 
 local function RenderCorpse(mapID, cw, ch)
+  if UnitIsDeadOrGhost and not UnitIsDeadOrGhost("player") then
+    HideCorpse()
+    return
+  end
   if not (mapCanvas and mapID and C_DeathInfo and C_DeathInfo.GetCorpseMapPosition) then
     HideCorpse()
     return
@@ -571,6 +630,15 @@ local function RenderTiles(mapID)
   local ch = mapCanvas:GetHeight()
   if cw <= 0 or ch <= 0 then return false end
 
+  local colX = {}
+  for c = 0, cols do
+    colX[c] = (c == cols) and cw or ((c * tw / lw) * cw)
+  end
+  local rowY = {}
+  for r = 0, rows do
+    rowY[r] = (r == rows) and ch or ((r * th / lh) * ch)
+  end
+
   local used = 0
   for r = 0, rows - 1 do
     for c = 0, cols - 1 do
@@ -591,14 +659,15 @@ local function RenderTiles(mapID)
           local t = tilePool[used]
           if not t then
             t = mapCanvas:CreateTexture(nil, "BACKGROUND", nil, 0)
+            ConfigureTileTexture(t)
             ApplyMapMask(t)
             tilePool[used] = t
           end
-          t:SetTexture(file)
+          t:SetTexture(file, "CLAMP", "CLAMP")
           t:SetTexCoord(0, dw / tw, 0, dh / th)
           t:ClearAllPoints()
-          t:SetPoint("TOPLEFT", mapCanvas, "TOPLEFT", (x / lw) * cw, -(y / lh) * ch)
-          t:SetSize((dw / lw) * cw + 0.5, (dh / lh) * ch + 0.5)
+          t:SetPoint("TOPLEFT", mapCanvas, "TOPLEFT", colX[c], -rowY[r])
+          t:SetPoint("BOTTOMRIGHT", mapCanvas, "TOPLEFT", colX[c + 1], -rowY[r + 1])
           t:Show()
         end
       end
@@ -638,19 +707,6 @@ local function ClassColor(unit)
     return c.r or 1, c.g or 1, c.b or 1
   end
   return 0.4, 0.85, 1.0
-end
-
-local function UnitMapXY(mapID, unit)
-  if not (mapID and C_Map and C_Map.GetPlayerMapPosition) then return nil, nil end
-  local ok, pos = pcall(C_Map.GetPlayerMapPosition, mapID, unit)
-  if not (ok and not issecret(pos) and pos and pos.GetXY) then return nil, nil end
-  local okXY, x, y = pcall(pos.GetXY, pos)
-  if not okXY then return nil, nil end
-  x, y = CleanNum(x), CleanNum(y)
-  if x and y and x > 0 and x < 1 and y > 0 and y < 1 then
-    return x, y
-  end
-  return nil, nil
 end
 
 local function SyncUnitPositionFrame(mapID)
@@ -702,32 +758,55 @@ local function SyncUnitPositionFrame(mapID)
   end
 end
 
-local function UpdatePositions()
+local function UpdatePositions(forceLive)
   if not (win and win:IsShown() and mapCanvas and viewingMapID) then return end
   UpdateHeaderHover()
   local cw, ch = mapCanvas:GetWidth(), mapCanvas:GetHeight()
   if cw <= 0 or ch <= 0 then return end
 
-  -- Live BG flags, vehicles, corpse, and periodic in-BG POI refresh (zero cost when closed).
-  RenderBattlefieldFlags(viewingMapID, cw, ch)
-  RenderBattlefieldVehicles(viewingMapID, cw, ch)
-  RenderCorpse(viewingMapID, cw, ch)
-  poiRefreshAccum = poiRefreshAccum + UPDATE_EVERY
-  if poiRefreshAccum >= BG_POI_REFRESH_EVERY and InBattleground() then
-    RenderPOIs(viewingMapID, cw, ch)
+  -- Live BG flags, vehicles, and periodic in-BG POI refresh (skipped outside BGs; zero cost when closed).
+  if inBG then
+    liveRefreshAccum = liveRefreshAccum + UPDATE_EVERY
+    if forceLive or liveRefreshAccum >= BG_LIVE_REFRESH_EVERY then
+      liveRefreshAccum = 0
+      RenderBattlefieldFlags(viewingMapID, cw, ch)
+      RenderBattlefieldVehicles(viewingMapID, cw, ch)
+    end
+    poiRefreshAccum = poiRefreshAccum + UPDATE_EVERY
+    if forceLive or poiRefreshAccum >= BG_POI_REFRESH_EVERY then
+      RenderPOIs(viewingMapID, cw, ch)
+    end
+  end
+  if forceLive then
+    RenderCorpse(viewingMapID, cw, ch)
   end
 
-  -- Read raw coords for the header text (hidden by Blizzard inside BGs/instances).
+  local headerVisible = headerBar and headerBar:IsShown()
+  local useNative = unitPosActive and unitPosFrame
+  if not headerVisible and useNative then
+    unitPosFrame:Show()
+    playerPin:Hide()
+    HideGroupPins()
+    return
+  end
+
+  -- Read raw coords only when header is visible or fallback pins need them.
   local px, py = UnitMapXY(viewingMapID, "player")
-  if px and py then
-    headerCoords:SetText(string.format("%.1f, %.1f", px * 100, py * 100))
-  else
-    headerCoords:SetText("")
+  if headerVisible then
+    local key = px and py and (math.floor(px * 1000 + 0.5) * 10000 + math.floor(py * 1000 + 0.5)) or false
+    if key ~= lastCoordKey then
+      lastCoordKey = key
+      if px and py then
+        headerCoords:SetText(string.format("%.1f, %.1f", px * 100, py * 100))
+      else
+        headerCoords:SetText("")
+      end
+    end
   end
 
   -- Bare native UnitPositionFrame renders rotating player arrow + circular friend dots
   -- inside Battlegrounds (Alterac Valley, etc.), Dungeons, Raids, and Open World.
-  if unitPosActive and unitPosFrame then
+  if useNative then
     unitPosFrame:Show()
     playerPin:Hide()
     HideGroupPins()
@@ -813,6 +892,9 @@ local function SetViewingMap(mapID, isAuto)
 
   viewingMapID = candidate
   followPlayer = isAuto and true or false
+  lastCoordKey = nil
+  liveRefreshAccum = 0
+  RefreshZoneKind()
   local info = MapInfo(candidate)
   local name = (info and CleanStr(info.name)) or ("Map " .. tostring(candidate))
   headerTitle:SetText(name)
@@ -826,7 +908,7 @@ local function SetViewingMap(mapID, isAuto)
 
   RenderTiles(candidate)
   SyncUnitPositionFrame(candidate)
-  UpdatePositions()
+  UpdatePositions(true)
   return true
 end
 
@@ -841,9 +923,10 @@ local function ShowPlayerMap()
   if id then
     SetViewingMap(id, true)
   elseif viewingMapID then
+    RefreshZoneKind()
     RenderTiles(viewingMapID)
     SyncUnitPositionFrame(viewingMapID)
-    UpdatePositions()
+    UpdatePositions(true)
   else
     headerTitle:SetText("No map here")
     HideTiles()
@@ -880,6 +963,7 @@ local function RegisterLiveEvents(on)
     "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
     "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD", "MAP_EXPLORATION_UPDATED",
     "AREA_POIS_UPDATED", "BATTLEGROUND_OBJECTIVES_UPDATE", "PVP_MATCH_STATE_CHANGED",
+    "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST",
   }) do
     pcall(evFrame.RegisterEvent, evFrame, ev)
   end
@@ -1198,19 +1282,27 @@ local function CreateMapWindow()
       if viewingMapID and mapCanvas then
         RenderOverlays(viewingMapID, curLayerW, curLayerH, mapCanvas:GetWidth(), mapCanvas:GetHeight())
       end
+    elseif event == "PLAYER_DEAD" or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
+      if viewingMapID and mapCanvas then
+        RenderCorpse(viewingMapID, mapCanvas:GetWidth(), mapCanvas:GetHeight())
+      end
     elseif event == "AREA_POIS_UPDATED" or event == "BATTLEGROUND_OBJECTIVES_UPDATE" or event == "PVP_MATCH_STATE_CHANGED" then
+      if event == "PVP_MATCH_STATE_CHANGED" then RefreshZoneKind() end
       if viewingMapID and mapCanvas then
         local cw, ch = mapCanvas:GetWidth(), mapCanvas:GetHeight()
         RenderPOIs(viewingMapID, cw, ch)
-        RenderBattlefieldFlags(viewingMapID, cw, ch)
-        RenderBattlefieldVehicles(viewingMapID, cw, ch)
+        if inBG then
+          RenderBattlefieldFlags(viewingMapID, cw, ch)
+          RenderBattlefieldVehicles(viewingMapID, cw, ch)
+        end
       end
     elseif followPlayer then
+      if event == "ZONE_CHANGED_NEW_AREA" or event == "PLAYER_ENTERING_WORLD" then RefreshZoneKind() end
       local id = PlayerBestMap()
       if id and id ~= viewingMapID then
         SetViewingMap(id, true)
       else
-        UpdatePositions()
+        UpdatePositions(event == "ZONE_CHANGED_NEW_AREA" or event == "PLAYER_ENTERING_WORLD")
       end
     end
   end)
@@ -1289,6 +1381,8 @@ function WM:ApplySettings()
   elseif win and win:IsShown() then
     win:SetAlpha(TargetAlpha())
     LayoutWindowSize()
+    if viewingMapID then RenderTiles(viewingMapID) end
+    UpdatePositions()
   end
 end
 

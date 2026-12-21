@@ -31,6 +31,11 @@ ns.DeathAttribution = DA
 local observed = {}
 local lastPrune = 0
 local lastDeathAt = 0
+local trackable = true
+
+local function RefreshZone()
+  trackable = ns.ZoneRules:IsTrackable()
+end
 
 local function EntryKey(info)
   return info.guid or ("n:" .. info.name .. (info.realm and ("-" .. info.realm) or ""))
@@ -46,10 +51,20 @@ end
 
 -- Records what the client legitimately shows about an enemy player unit.
 function DA:Observe(unit, isMyTarget)
+  if not trackable then return end
   if not ns.ZoneRules:IsEnemyPlayer(unit) then return end
+  local now = GetTime()
+  local guid = ns.Safe(UnitGUID(unit))
+  local existing = guid and observed[guid]
+  if existing and now - existing.seenAt < 10 then
+    existing.seenAt = now
+    if ns.Safe(UnitIsUnit(unit .. "target", "player")) then existing.targetingMeAt = now end
+    if isMyTarget then existing.myTargetAt = now end
+    Prune(now)
+    return
+  end
   local info = ns.Ledger:InfoFromUnit(unit)
   if not info then return end
-  local now = GetTime()
   local key = EntryKey(info)
   local e = observed[key]
   if not e then
@@ -134,16 +149,17 @@ local function OnPlayerDead()
   if now - lastDeathAt < 5 then return end
   lastDeathAt = now
 
-  ScanVisible()
-  local trackable, reason = ns.ZoneRules:IsTrackable()
+  local isTrackable, reason = ns.ZoneRules:IsTrackable()
+  trackable = isTrackable
+  if isTrackable then ScanVisible() end
   local killer, conf, evidence, candidates = DA:GetLikelyKiller()
   table.insert(evidence, 1, "zone rule: " .. reason)
-  ns.Debug:Log("death: confidence=%s trackable=%s", conf, tostring(trackable))
+  ns.Debug:Log("death: confidence=%s trackable=%s", conf, tostring(isTrackable))
   ns.Debug:Snapshot("death " .. conf .. (killer and (" " .. ns.DisplayName(killer)) or ""), evidence)
   DA.lastEvidence = evidence
   DA:ClearDeathEvidence()
 
-  if not trackable then return end
+  if not isTrackable then return end
   local s = ns.settings
   -- Time and zone are captured now, so a late prompt answer records this death correctly.
   local death = { at = ns.Now(), zone = ns.CurrentZone() }
@@ -171,8 +187,15 @@ function DA:ConfirmCandidates(list, death)
   if group > 1 then ns:Fire("GROUP_DEATH_RECORDED", recs) end
 end
 
+ns:Listen("LOGIN", RefreshZone)
+ns:Listen("ENTERING_WORLD", RefreshZone)
+ns:Listen("SETTINGS_CHANGED", RefreshZone)
+
 ns:Listen("DB_READY", function()
   ns:On("PLAYER_DEAD", OnPlayerDead)
+  ns:On("ZONE_CHANGED_NEW_AREA", RefreshZone)
+  ns:On("ZONE_CHANGED", RefreshZone)
+  ns:On("ZONE_CHANGED_INDOORS", RefreshZone)
   ns:On("NAME_PLATE_UNIT_ADDED", function(unit) DA:Observe(unit) end)
   ns:On("PLAYER_TARGET_CHANGED", function() DA:Observe("target", true) end)
   ns:On("UPDATE_MOUSEOVER_UNIT", function() DA:Observe("mouseover") end)

@@ -208,6 +208,7 @@ local isPreview = false
 local isSecretMode = false
 local activeEnd, activeKind = nil, "immune"
 local readyTint = false
+local lastShownCount = nil
 
 local function ApplyPosition()
   local s = holder:GetEffectiveScale() / UIParent:GetEffectiveScale()
@@ -270,6 +271,7 @@ local function ClearDisplay()
   isSecretMode = false
   activeEnd = nil
   readyTint = false
+  lastShownCount = nil
   cd:Clear()
   countText:SetText("")
   tagText:SetText("")
@@ -354,6 +356,7 @@ local function ShowReadable(def, tex, name, startT, dur, expT)
   activeKind = def.kind
   activeEnd = expT
   readyTint = false
+  lastShownCount = nil
   ApplyKindColor(def.kind)
   if not pcall(icon.SetTexture, icon, tex or def.icon) then icon:SetTexture(def.icon) end
   if not pcall(nameText.SetText, nameText, name or def.name) then nameText:SetText(def.name) end
@@ -382,6 +385,7 @@ local function ShowSecretMatched(def, aura)
   activeKind = def.kind
   activeEnd = nil
   readyTint = false
+  lastShownCount = nil
   ApplyKindColor(def.kind)
   local tex = (Readable(aura.icon) and aura.icon) or SpellTex(def.ids[1], def.icon)
   if not pcall(icon.SetTexture, icon, tex) then icon:SetTexture(def.icon) end
@@ -405,6 +409,7 @@ local function ShowSecretBigDefensive(aura)
   activeKind = "defensive"
   activeEnd = nil
   readyTint = false
+  lastShownCount = nil
   ApplyKindColor("defensive")
   if not pcall(icon.SetTexture, icon, aura.icon) then icon:SetTexture("Interface\\Icons\\Spell_Holy_DivineIntervention") end
   if not pcall(nameText.SetText, nameText, aura.name) then nameText:SetText("") end
@@ -437,9 +442,11 @@ local function TargetHostile()
   return false
 end
 
+local BIG_DEF_FILTERS = { "HELPFUL|BIG_DEFENSIVE", "BIG_DEFENSIVE" }
+
 local function FindBigDefensiveAura()
   if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
-  for _, filter in ipairs({ "HELPFUL|BIG_DEFENSIVE", "BIG_DEFENSIVE" }) do
+  for _, filter in ipairs(BIG_DEF_FILTERS) do
     for i = 1, 10 do
       local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "target", i, filter)
       if not ok or aura == nil then break end
@@ -459,16 +466,18 @@ local function Scan()
   end
   BuildLookups()
   local d1, t1, n1, s1, du1, e1, sd1, sa1 = ScanFilter("HELPFUL", false)
-  local d2, t2, n2, s2, du2, e2, sd2, sa2 = ScanFilter("HARMFUL", true)
-  if d2 and (not d1 or d2.prio < d1.prio) then
-    d1, t1, n1, s1, du1, e1 = d2, t2, n2, s2, du2, e2
+  if not (d1 and d1.prio == 1) then
+    local d2, t2, n2, s2, du2, e2, sd2, sa2 = ScanFilter("HARMFUL", true)
+    if d2 and (not d1 or d2.prio < d1.prio) then
+      d1, t1, n1, s1, du1, e1 = d2, t2, n2, s2, du2, e2
+    end
+    if sd2 and (not sd1 or sd2.prio < sd1.prio) then
+      sd1, sa1 = sd2, sa2
+    end
   end
   if d1 then
     ShowReadable(d1, t1, n1, s1, du1, e1)
     return
-  end
-  if sd2 and (not sd1 or sd2.prio < sd1.prio) then
-    sd1, sa1 = sd2, sa2
   end
   if sd1 and sa1 then
     ShowSecretMatched(sd1, sa1)
@@ -502,11 +511,23 @@ holder:SetScript("OnUpdate", function()
       ApplyKindColor("ready")
       countText:SetTextColor(KIND_COLORS.ready[1], KIND_COLORS.ready[2], KIND_COLORS.ready[3], 1)
     end
-    countText:SetText(string.format("%.1f", rem))
+    local key = math.floor(rem * 10 + 0.5)
+    if key ~= lastShownCount then
+      lastShownCount = key
+      countText:SetFormattedText("%.1f", rem)
+    end
   elseif rem < 3.0 then
-    countText:SetText(string.format("%.1f", rem))
+    local key = math.floor(rem * 10 + 0.5)
+    if key ~= lastShownCount then
+      lastShownCount = key
+      countText:SetFormattedText("%.1f", rem)
+    end
   else
-    countText:SetText(string.format("%d", math.ceil(rem)))
+    local key = math.ceil(rem)
+    if key ~= lastShownCount then
+      lastShownCount = key
+      countText:SetFormattedText("%d", key)
+    end
   end
 end)
 

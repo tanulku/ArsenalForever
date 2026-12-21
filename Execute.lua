@@ -165,19 +165,25 @@ local function BuildMarkerVisual(parent, style)
 end
 
 local function GetOrCreateOverlay(plate)
-  local style = ActiveStyle()
+  local style, styleKey = ActiveStyle()
   local ov = plate.ArsenalExecuteMarker
   if ov then
-    ApplyStyleToVisual(ov, style)
+    if ov.appliedStyle ~= styleKey then
+      ApplyStyleToVisual(ov, style)
+      ov.appliedStyle = styleKey
+    end
     return ov
   end
 
   ov = CreateFrame("Frame", nil, plate)
   ov:SetSize(style.iconSize, style.iconSize)
-  ov:SetFrameStrata(plate:GetFrameStrata())
-  ov:SetFrameLevel(plate:GetFrameLevel() + 24)
+  ov:SetFrameStrata("HIGH")
+  ov:SetFrameLevel(200)
+  if ov.SetFixedFrameStrata then ov:SetFixedFrameStrata(true) end
+  if ov.SetFixedFrameLevel then ov:SetFixedFrameLevel(true) end
   ov:EnableMouse(false)
   BuildMarkerVisual(ov, style)
+  ov.appliedStyle = styleKey
   ov:SetAlpha(0)
   ov:Hide()
 
@@ -188,18 +194,20 @@ end
 
 local function AnchorOverlay(ov, plate)
   local yOff = BASE_Y + OffsetY()
-  ov:ClearAllPoints()
+  local target = plate
   local nem = plate.ArsenalNemesisMarker
   if nem and nem.IsShown and nem:IsShown() then
-    ov:SetPoint("BOTTOM", nem, "TOP", 0, yOff)
-    return
+    target = nem
+  else
+    local name = plate.UnitFrame and plate.UnitFrame.name
+    if name and name.IsShown and name:IsShown() then
+      target = name
+    end
   end
-  local name = plate.UnitFrame and plate.UnitFrame.name
-  if name and name.IsShown and name:IsShown() then
-    ov:SetPoint("BOTTOM", name, "TOP", 0, yOff)
-    return
-  end
-  ov:SetPoint("BOTTOM", plate, "TOP", 0, yOff)
+  if ov.anchorRef == target and ov.anchorY == yOff then return end
+  ov.anchorRef, ov.anchorY = target, yOff
+  ov:ClearAllPoints()
+  ov:SetPoint("BOTTOM", target, "TOP", 0, yOff)
 end
 
 ---------------------------------------------------------------------------
@@ -260,6 +268,14 @@ local function IsValidHostileLivingUnit(unit)
   return true
 end
 
+local function ApplyOverlay(unit, plate)
+  local ov = GetOrCreateOverlay(plate)
+  AnchorOverlay(ov, plate)
+  if not ov:IsShown() then ov:Show() end
+  EvaluateAlpha(unit, ov)
+  activePlates[unit] = plate
+end
+
 local function RefreshUnit(unit)
   if not unit then return end
   if testUnit == unit then return end
@@ -279,13 +295,27 @@ local function RefreshUnit(unit)
     return
   end
 
-  pcall(function()
-    local ov = GetOrCreateOverlay(plate)
+  pcall(ApplyOverlay, unit, plate)
+end
+
+local function RefreshHealthOnly(unit)
+  if not unit or testUnit == unit then return end
+  local plate = activePlates[unit]
+  if not plate then return end
+  local ov = plate.ArsenalExecuteMarker
+  if not ov then return end
+  local okDead, dead = pcall(UnitIsDeadOrGhost, unit)
+  if okDead and Readable(dead) and dead == true then
+    ov:SetAlpha(0)
+    return
+  end
+  local nem = plate.ArsenalNemesisMarker
+  local nemShown = (nem and nem.IsShown and nem:IsShown()) and true or false
+  if nemShown ~= (ov.anchorRef == nem and nem ~= nil) then
     AnchorOverlay(ov, plate)
-    ov:Show()
-    EvaluateAlpha(unit, ov)
-    activePlates[unit] = plate
-  end)
+  end
+  if not ov:IsShown() then ov:Show() end
+  EvaluateAlpha(unit, ov)
 end
 
 local function HideAll()
@@ -329,7 +359,11 @@ evFrame:SetScript("OnEvent", function(_, event, arg1)
       plate.ArsenalExecuteMarker:Hide()
     end
     activePlates[arg1] = nil
-  elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" or event == "UNIT_FACTION" then
+  elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
+    if activePlates[arg1] then
+      RefreshHealthOnly(arg1)
+    end
+  elseif event == "UNIT_FACTION" then
     if activePlates[arg1] or (Readable(arg1) and type(arg1) == "string" and arg1:sub(1, 9) == "nameplate") then
       RefreshUnit(arg1)
     end
@@ -339,11 +373,12 @@ evFrame:SetScript("OnEvent", function(_, event, arg1)
 end)
 
 local function UpdateTestPreviewVisual()
-  local style = ActiveStyle()
+  local style, styleKey = ActiveStyle()
   if testUnit then
     local plate = PlateFor(testUnit)
     if plate and plate.ArsenalExecuteMarker then
       ApplyStyleToVisual(plate.ArsenalExecuteMarker, style)
+      plate.ArsenalExecuteMarker.appliedStyle = styleKey
       AnchorOverlay(plate.ArsenalExecuteMarker, plate)
     end
   end
@@ -360,9 +395,109 @@ local function UpdateTestPreviewVisual()
   end
 end
 
+---------------------------------------------------------------------------
+-- Optional Enemy Nameplate Lock (only active when execLockNameplates is checked)
+---------------------------------------------------------------------------
+local LOCK_COMMANDS = { "NAMEPLATES", "ALLNAMEPLATES" } -- leave FRIENDNAMEPLATES (Shift+V) alone
+local lockOwner = CreateFrame("Frame", "ArsenalForeverNameplateLockOwner", UIParent)
+local lockNoopBtn = CreateFrame("Button", "ArsenalForeverNameplateLockBtn", UIParent, "SecureActionButtonTemplate")
+lockNoopBtn:RegisterForClicks("AnyDown")
+lockNoopBtn:Hide()
+
+local lockEvFrame = CreateFrame("Frame")
+local lockPending = false
+local lockEventState = nil
+
+local function IsLockEnabled()
+  return (ns.db and ns.db.execLockNameplates) and true or false
+end
+
+local function GetEnemyPlatesCVar()
+  local get = (C_CVar and C_CVar.GetCVar) or GetCVar
+  if not get then return nil end
+  local ok, val = pcall(get, "nameplateShowEnemies")
+  if ok and Readable(val) then return tostring(val) end
+  return nil
+end
+
+local function ForceEnemyPlatesOn()
+  local cur = GetEnemyPlatesCVar()
+  if cur == "1" then return end
+  local set = (C_CVar and C_CVar.SetCVar) or SetCVar
+  if set then pcall(set, "nameplateShowEnemies", "1") end
+end
+
+local function BindKeysForCommand(cmd)
+  if not (GetBindingKey and SetOverrideBindingClick) then return end
+  local keys = { GetBindingKey(cmd) }
+  for i = 1, #keys do
+    local k = keys[i]
+    if Readable(k) and type(k) == "string" and k ~= "" then
+      pcall(SetOverrideBindingClick, lockOwner, true, k, "ArsenalForeverNameplateLockBtn", "LeftButton")
+    end
+  end
+end
+
+local function SyncLockEvents(want, needCombatEnd)
+  local state = (want and "1" or "0") .. (needCombatEnd and "1" or "0")
+  if state == lockEventState then return end
+  lockEventState = state
+  lockEvFrame:UnregisterAllEvents()
+  if want then
+    pcall(lockEvFrame.RegisterEvent, lockEvFrame, "UPDATE_BINDINGS")
+    pcall(lockEvFrame.RegisterEvent, lockEvFrame, "CVAR_UPDATE")
+    pcall(lockEvFrame.RegisterEvent, lockEvFrame, "PLAYER_ENTERING_WORLD")
+  end
+  if needCombatEnd then
+    pcall(lockEvFrame.RegisterEvent, lockEvFrame, "PLAYER_REGEN_ENABLED")
+  end
+end
+
+local function ApplyNameplateLock()
+  local want = IsLockEnabled()
+  if InCombatLockdown() then
+    lockPending = true
+    SyncLockEvents(want, true)
+    return
+  end
+  lockPending = false
+  if ClearOverrideBindings then
+    pcall(ClearOverrideBindings, lockOwner)
+  end
+  if want then
+    ForceEnemyPlatesOn()
+    for i = 1, #LOCK_COMMANDS do
+      BindKeysForCommand(LOCK_COMMANDS[i])
+    end
+    SyncLockEvents(true, false)
+  else
+    SyncLockEvents(false, false)
+  end
+end
+
+lockEvFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
+  if event == "PLAYER_REGEN_ENABLED" then
+    if lockPending then ApplyNameplateLock() end
+  elseif event == "UPDATE_BINDINGS" or event == "PLAYER_ENTERING_WORLD" then
+    if IsLockEnabled() then ApplyNameplateLock() end
+  elseif event == "CVAR_UPDATE" then
+    if IsLockEnabled() and Readable(arg1)
+      and (arg1 == "nameplateShowEnemies" or arg1 == "NAMEPLATE_SHOW_ENEMIES")
+      and Readable(arg2) and tostring(arg2) ~= "1" then
+      if InCombatLockdown() then
+        lockPending = true
+        SyncLockEvents(true, true)
+      else
+        ForceEnemyPlatesOn()
+      end
+    end
+  end
+end)
+
 function E:ApplySettings()
   EnsureCurve()
   UpdateTestPreviewVisual()
+  ApplyNameplateLock()
   if IsEnabled() then
     evFrame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
     evFrame:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
@@ -475,12 +610,14 @@ function E:Debug()
   local curveBuilt = EnsureCurve() and true or false
 
   ns.Print(string.format(
-    "Execute PoC: enabled=%s threshold=%d%% offsetY=%+d players=%s npcs=%s style=%s mode=%s tracked=%d",
+    "Execute PoC: enabled=%s threshold=%d%% offsetY=%+d players=%s npcs=%s lockPlates=%s enemyPlates=%s style=%s mode=%s tracked=%d",
     tostring(IsEnabled()),
     Threshold(),
     OffsetY(),
     tostring(ns.db and ns.db.execPlayers and true or false),
     tostring(ns.db and ns.db.execNPCs and true or false),
+    tostring(IsLockEnabled()),
+    tostring(GetEnemyPlatesCVar() or "?"),
     styleKey,
     lastEvalMode,
     tracked

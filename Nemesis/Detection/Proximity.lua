@@ -29,7 +29,10 @@ end
 
 -- Returns the matched record for an enemy-player unit, or nil.
 function P:MatchUnit(unit)
-  if not ns.char or not ns.ZoneRules:IsEnemyPlayer(unit) then return nil end
+  if not ns.char or next(ns.char.enemies) == nil or not ns.ZoneRules:IsEnemyPlayer(unit) then return nil end
+  local guid = ns.Safe(UnitGUID(unit))
+  local name = ns.Safe((UnitName(unit)))
+  if not ns.Ledger:HasPotentialMatch(guid, name) then return nil end
   local info = ns.Ledger:InfoFromUnit(unit)
   if not info then return nil end
   return ns.Ledger:Match(info), info

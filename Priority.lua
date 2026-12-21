@@ -33,6 +33,11 @@ end
 -- The spell ID to use for a slot: the rank you know by name, else the stored ID. Cached per slot
 -- (keyed by the slot table, so a swap keeps it) and cleared on every spellbook rebuild (Sync).
 local resolved = setmetatable({}, { __mode = "k" })
+local overrides = {}
+
+function P:InvalidateOverrides()
+  wipe(overrides)
+end
 -- Point-blank AoE / trap abilities land around you and have no target reach the game can check,
 -- so they only count within their effective yard radius. Matched by localized name from rank-1 IDs.
 local PBAOE_IDS = {
@@ -125,12 +130,16 @@ function P:SpellID(slot)
     resolved[slot] = id
   end
   if not id then return nil end
+  local cached = overrides[id]
+  if cached ~= nil then return cached end
+  local res = id
   if C_Spell.GetOverrideSpell then
     local ok, ov = pcall(C_Spell.GetOverrideSpell, id)
     ov = ok and Clean(ov) or nil
-    if type(ov) == "number" and ov > 0 then return ov end
+    if type(ov) == "number" and ov > 0 then res = ov end
   end
-  return id
+  overrides[id] = res
+  return res
 end
 
 function P:Get(i)
@@ -235,6 +244,7 @@ end
 -- or upgrade untouched characters once to the multi-class default set.
 function P:Sync()
   for slot in pairs(resolved) do resolved[slot] = nil end
+  wipe(overrides)
   wipe(facts)
   local slots = Slots()
   if not ArsenalForeverCharDB.slotsTouched

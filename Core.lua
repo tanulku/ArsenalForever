@@ -41,6 +41,7 @@ ns.DEFAULTS = {
   execPlayers = false,    -- show execute marker on low-HP enemy players
   execNPCs = false,       -- show execute marker on low-HP hostile NPCs (both off = disabled)
   execOffsetY = 0,        -- px vertical offset from calibrated default (-6 px base) (-60 to +100, step 2)
+  execLockNameplates = false, -- force enemy nameplates ON and block V / Ctrl+V toggle shortcuts while checked (Execute.lua)
   fastLoot = false,       -- take everything from a corpse at once (Loot.lua)
   mountSwap = true,       -- wear the mount trinkets picked in the Extra tab while mounted (MountSwap.lua)
   mountSwapTarget = true, -- put your own trinkets back when you target an enemy while mounted
@@ -362,12 +363,14 @@ SlashCmdList.ARSENALFOREVER = function(msg)
     if ns.Hunter then ns.Hunter:Debug() end
   elseif msg == "restockdebug" then
     if ns.Restock then ns.Restock:Debug() end
+  elseif msg == "lockdebug" then
+    if ns.ItemLock then ns.ItemLock:Debug() end
   elseif msg == "" or msg == "settings" or msg == "options" then
     ns.Options:Toggle()
   else
     Print("range tools, world helpers, and PvP Nemesis ledger.")
     print("  /af - settings   /af map - toggle standalone World Map   /af nemesis - open Nemesis Ledger   /af unlock / lock / reset - move indicator")
-    print("  /af list - every range check for your target   /af kbdebug - killing blow trace   /af immunedebug - immunity tracker info   /af executedebug - execute marker info   /af worlddebug - world crystal trace   /af mapdebug - world map info   /af trackdebug - tracking switcher info   /af restockdebug - vendor restock info   /af hunterdebug - Hunter pet info")
+    print("  /af list - every range check for your target   /af kbdebug - killing blow trace   /af immunedebug - immunity tracker info   /af executedebug - execute marker info   /af worlddebug - world crystal trace   /af mapdebug - world map info   /af trackdebug - tracking switcher info   /af restockdebug - vendor restock info   /af lockdebug - item lock info   /af hunterdebug - Hunter pet info")
     print("  /nemesis (or /nf) - Nemesis commands (add, target, nearby, list, settings, debug)")
   end
 end

@@ -3,6 +3,7 @@
 ## Notes: Range tools, world helpers, and PvP Nemesis ledger for WoW Forever. Type |cffffd100/af|r to open settings or |cffffd100/nemesis|r for your ledger.
 ## Author: tanulku
 ## Version: @project-version@
+## X-Curse-Project-ID: 1890338
 ## SavedVariables: ArsenalForeverDB
 ## SavedVariablesPerCharacter: ArsenalForeverCharDB
 ## IconTexture: Interface\AddOns\ArsenalForever\Media\icon

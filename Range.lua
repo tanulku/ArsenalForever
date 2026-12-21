@@ -37,6 +37,7 @@ local INTERACT = { [3] = 8, [4] = 28 }
 local INTERACT_RACE = { Tauren = { [3] = 6, [4] = 25 }, Scourge = { [3] = 7, [4] = 27 } }
 
 local RANGE_TTL = 10   -- s; fallback refresh interval (player UNIT_AURA also marks ranges dirty)
+local RANGE_MIN_REFRESH = 0.5   -- s; throttle aura-driven range rebuilds during buff/HoT storms
 
 local steps = {}    -- { range, harmItems, friendItems, interact }
 local spells = {}   -- { id, name, harm, help, pet, mn, mx } (mn, mx: the reach, refreshed on aura/TTL)
@@ -212,46 +213,52 @@ function R:Build()
   wipe(R.abilities)
   for _, id in ipairs(Spellbook()) do
     local info = C_Spell.GetSpellInfo(id)
-    if info and not seen[info.name] then
-      seen[info.name] = true
-      -- Only harmful and helpful spells are ever checked (see Measure).
-      local harm, help = C_Spell.IsSpellHarmful(id), C_Spell.IsSpellHelpful(id)
-      if harm or help then
-        spells[#spells + 1] = { id = id, name = info.name, harm = harm, help = help, pet = IsPetSpell(info.name) }
-        ReadRanges(spells[#spells])
+    if info then
+      local harm, help
+      if not seen[info.name] then
+        seen[info.name] = true
+        -- Only harmful and helpful spells are ever checked (see Measure).
+        harm, help = C_Spell.IsSpellHarmful(id), C_Spell.IsSpellHelpful(id)
+        if harm or help then
+          spells[#spells + 1] = {
+            id = id, name = info.name, harm = harm, help = help,
+            pet = IsPetSpell(info.name),
+            mn = info.minRange or 0, mx = info.maxRange or 0,
+          }
+        end
       end
-    end
-    if info and info.name and not issecret(info.name) then
-      local harm = C_Spell.IsSpellHarmful(id)
-      local help = C_Spell.IsSpellHelpful(id)
-      local auto = AUTO_IDS[id] and true or false
-      if not auto and C_Spell.IsAutoRepeatSpell then
-        local a = C_Spell.IsAutoRepeatSpell(id)
-        if a and not issecret(a) then auto = true end
-      end
-      if not auto and C_Spell.IsAutoAttackSpell then
-        local a = C_Spell.IsAutoAttackSpell(id)
-        if a and not issecret(a) then auto = true end
-      end
-      local ab = seenAb[info.name]
-      if ab then
-        ab.id = id
-        if harm then ab.harm = true end
-        if help then ab.help = true end
-        if auto then ab.auto = true end
-      else
-        ab = {
-          id = id,
-          name = info.name,
-          harm = harm and true or false,
-          help = help and true or false,
-          pet = IsPetSpell(info.name),
-          min = info.minRange or 0,
-          max = info.maxRange or 0,
-          auto = auto,
-        }
-        seenAb[info.name] = ab
-        R.abilities[#R.abilities + 1] = ab
+      if info.name and not issecret(info.name) then
+        if harm == nil then harm = C_Spell.IsSpellHarmful(id) end
+        if help == nil then help = C_Spell.IsSpellHelpful(id) end
+        local auto = AUTO_IDS[id] and true or false
+        if not auto and C_Spell.IsAutoRepeatSpell then
+          local a = C_Spell.IsAutoRepeatSpell(id)
+          if a and not issecret(a) then auto = true end
+        end
+        if not auto and C_Spell.IsAutoAttackSpell then
+          local a = C_Spell.IsAutoAttackSpell(id)
+          if a and not issecret(a) then auto = true end
+        end
+        local ab = seenAb[info.name]
+        if ab then
+          ab.id = id
+          if harm then ab.harm = true end
+          if help then ab.help = true end
+          if auto then ab.auto = true end
+        else
+          ab = {
+            id = id,
+            name = info.name,
+            harm = harm and true or false,
+            help = help and true or false,
+            pet = IsPetSpell(info.name),
+            min = info.minRange or 0,
+            max = info.maxRange or 0,
+            auto = auto,
+          }
+          seenAb[info.name] = ab
+          R.abilities[#R.abilities + 1] = ab
+        end
       end
     end
   end
@@ -296,7 +303,7 @@ end
 --   "none"  the game gave no spell answers
 function R:Measure(unit, wantDetail)
   local now = GetTime()
-  if rangesDirty or now - rangesAt >= RANGE_TTL then
+  if (rangesDirty and now - rangesAt >= RANGE_MIN_REFRESH) or now - rangesAt >= RANGE_TTL then
     rangesDirty = false
     rangesAt = now
     for _, sp in ipairs(spells) do
@@ -384,17 +391,20 @@ function R:Measure(unit, wantDetail)
       local mn, mx = sp.mn, sp.mx
       if mx <= MAX_STEP and (detail or not meleeIn or mx ~= 0) then
         local v
-        if mn > 0 then
+        if not detail and mx > 0 then
           local key = mn * 1024 + mx
           v = shared[key]
           if v == nil then
             v = Bool(C_Spell.IsSpellInRange(sp.id, unit))
-            shared[key] = v
+            if v ~= nil then shared[key] = v end
+            if v ~= nil and unit == "target" then R.spellRange[sp.name] = v end
+          elseif mn > 0 and unit == "target" then
+            R.spellRange[sp.name] = v
           end
         else
           v = Bool(C_Spell.IsSpellInRange(sp.id, unit))
+          if v ~= nil and unit == "target" then R.spellRange[sp.name] = v end
         end
-        if v ~= nil and unit == "target" then R.spellRange[sp.name] = v end
         local melee = mx == 0
         if melee then mx = MELEE end
         if v ~= nil then

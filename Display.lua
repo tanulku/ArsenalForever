@@ -165,6 +165,7 @@ pcall(casts.RegisterEvent, casts, "SPELLS_CHANGED")
 pcall(casts.RegisterEvent, casts, "UPDATE_SHAPESHIFT_FORM")
 casts:SetScript("OnEvent", function(_, event, _, _, spellID)
   wipe(cdEnd)
+  if ns.Priority and ns.Priority.InvalidateOverrides then ns.Priority:InvalidateOverrides() end
   if event ~= "UNIT_SPELLCAST_SUCCEEDED" then return end
   if spellID == nil or issecret(spellID) then return end
   local name = SpellName(spellID)
@@ -192,13 +193,25 @@ local function Pin(noPlate)
     onPlate:ClearAllPoints()
     if plate then onPlate:SetPoint("BOTTOM", plate, "TOP", 0, y) end
   end
-  onPlate:SetShown(plate ~= nil)
-  me:SetShown(not plate or ns.db.attach == "both")
+  local showPlate = plate ~= nil
+  if onPlate:IsShown() ~= showPlate then onPlate:SetShown(showPlate) end
+  local showMe = not plate or ns.db.attach == "both"
+  if me:IsShown() ~= showMe then me:SetShown(showMe) end
 end
 
 local plates = CreateFrame("Frame")
-pcall(plates.RegisterEvent, plates, "NAME_PLATE_UNIT_ADDED")
-pcall(plates.RegisterEvent, plates, "NAME_PLATE_UNIT_REMOVED")
+local plateEventsOn = false
+local function SyncPlateEvents()
+  local want = (ns.db and ns.db.attach ~= "character") and true or false
+  if want == plateEventsOn then return end
+  plateEventsOn = want
+  if want then
+    pcall(plates.RegisterEvent, plates, "NAME_PLATE_UNIT_ADDED")
+    pcall(plates.RegisterEvent, plates, "NAME_PLATE_UNIT_REMOVED")
+  else
+    plates:UnregisterAllEvents()
+  end
+end
 plates:SetScript("OnEvent", function(_, event, unit)
   if not frame then return end
   if event == "NAME_PLATE_UNIT_ADDED" then
@@ -223,12 +236,29 @@ end
 
 local shownIcon
 
+local function TargetDead()
+  if UnitIsDeadOrGhost then
+    local v = UnitIsDeadOrGhost("target")
+    if not issecret(v) and v == true then return true end
+  end
+  if UnitIsDead then
+    local v = UnitIsDead("target")
+    if not issecret(v) and v == true then return true end
+  end
+  if UnitIsCorpse then
+    local v = UnitIsCorpse("target")
+    if not issecret(v) and v == true then return true end
+  end
+  return false
+end
+
 local function Tick(dt)
   -- Real time, so a remembered or paused estimate ages while the counter is hidden.
   clock = GetTime()
   if ns.db.attach ~= "character" then Pin() end
   local lo, hi, state = ns.Range:Measure("target")
-  local pickId = ns.db.icon ~= "off" and ns.Priority:Pick(Ready, state, ns.Range.hostile, lo, hi) or nil
+  local pickId = (ns.db.icon ~= "off" and not TargetDead())
+    and ns.Priority:Pick(Ready, state, ns.Range.hostile, lo, hi) or nil
   if pickId ~= shownIcon then
     shownIcon = pickId
     for _, f in ipairs(counters) do
@@ -333,8 +363,9 @@ local function Draw(elapsed)
   local whole = math.min(99, math.floor(shown))
   if whole ~= shownWhole or plus ~= shownPlus then
     shownWhole, shownPlus, shownText = whole, plus, nil
+    local text = whole >= 99 and "99+" or (plus and (whole .. "+") or tostring(whole))
     for _, f in ipairs(counters) do
-      f.text:SetText(whole >= 99 and "99+" or whole .. (plus and "+" or ""))
+      f.text:SetText(text)
       f.unit:SetShown(ns.db.showYd)
     end
   end
@@ -404,7 +435,9 @@ local function Build()
       Tick(acc)
       acc = 0
     end
-    Draw(elapsed)
+    if (noData and shownText ~= "?") or (not noData and goal and (shown ~= goal or shownWhole == nil or plus ~= shownPlus)) then
+      Draw(elapsed)
+    end
   end)
   frame:Hide()
 end
@@ -432,6 +465,7 @@ end
 -- Settings that change the look: size and the parts that are switched off.
 function D:ApplySettings()
   if not frame then Build() end
+  SyncPlateEvents()
   frame:SetScale(ns.db.scale)
   for _, f in ipairs(counters) do f.unit:SetShown(ns.db.showYd and f.text:GetText() ~= "?") end
   Pin()
@@ -445,7 +479,7 @@ function D:Refresh()
   Remember()
   currentGUID = TargetGUID()
   est, validating = Recall(currentGUID)
-  goal, shown, noData, acc = nil, nil, true, 0
+  goal, shown, noData, acc, shownWhole = nil, nil, true, 0, nil
   local show = Wanted()
   Pin()
   frame:SetShown(show)

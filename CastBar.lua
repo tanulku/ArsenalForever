@@ -65,7 +65,6 @@ holder:SetScript("OnDragStop", function(self)
 end)
 
 local shift = CreateFrame("Frame")
-shift:RegisterEvent("MODIFIER_STATE_CHANGED")
 shift:SetScript("OnEvent", function()
   if not unlocked and not moving and not holder:IsVisible() then return end
   UpdateMouse()
@@ -189,19 +188,32 @@ holder:SetScript("OnUpdate", function(self)
   end
 end)
 
-local events = CreateFrame("Frame")
-for _, ev in ipairs({
+local CAST_EVENTS = {
   "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
   "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_DELAYED",
   "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_CHANNEL_UPDATE",
-}) do
-  pcall(events.RegisterUnitEvent, events, ev, "player")
-end
+}
+local events = CreateFrame("Frame")
 events:SetScript("OnEvent", Read)
+
+local eventsOn = false
+local function SyncEvents(on)
+  on = on and true or false
+  if on == eventsOn then return end
+  eventsOn = on
+  events:UnregisterAllEvents()
+  shift:UnregisterAllEvents()
+  if not on then return end
+  for _, ev in ipairs(CAST_EVENTS) do
+    pcall(events.RegisterUnitEvent, events, ev, "player")
+  end
+  pcall(shift.RegisterEvent, shift, "MODIFIER_STATE_CHANGED")
+end
 
 ns.CastBar = {}
 function ns.CastBar:ApplySettings()
   if not bar then Build() end
+  SyncEvents(ns.db and ns.db.castbar)
   holder:SetScale(ns.db.scale)
   Inset()
   Position()

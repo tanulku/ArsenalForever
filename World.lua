@@ -55,7 +55,9 @@ local JEWEL_FOV = math.rad(30)
 local JEWEL_DISTANCE = JEWEL_SPAN / 2 / math.tan(JEWEL_FOV / 2)
 local JEWEL_RISE = 75                           -- px; the jewel's middle above the object
 local CHECK_EVERY = 0.15  -- s; the range check while an object is lit
-local HOLD = 2            -- s; how long the crystal stays put after the game drops its object
+local HOLD = 0.6          -- s; how long the crystal stays put after the game drops its object
+local TWO_PI = math.pi * 2
+local HOLD_TURN_LIMIT = 0.035 -- rad (~2 deg); release held crystal as soon as facing changes
 local FADE = 0.8          -- s; how long the crystal takes to fade out once its object is looted
 local PING = 3175         -- the map ping, where the game's own name for it is missing
 -- The same object pings again only after ns.db.worldPingAgain seconds (World tab); never sooner than
@@ -66,6 +68,7 @@ local PING_MIN = 2
 -- Game settings
 ---------------------------------------------------------------------------
 local pending = false
+local SyncWorldEvents
 
 local function Saved()
   ArsenalForeverDB.worldSaved = ArsenalForeverDB.worldSaved or {}
@@ -89,6 +92,11 @@ function W:Apply()
   if not ns.db then return end
   if InCombatLockdown() then
     pending = true
+    if not ns.db.world then
+      if W.HideHover then W.HideHover() end
+      if SyncWorldEvents then SyncWorldEvents(false, true) end
+      self:Evaluate()
+    end
     return
   end
   pending = false
@@ -105,6 +113,7 @@ function W:Apply()
       end
     end
   end
+  if SyncWorldEvents then SyncWorldEvents(ns.db.world and true or false, pending) end
   self:Evaluate()
 end
 
@@ -120,6 +129,7 @@ function W.Kind(name, cursor, objective)
   if objective then return "quest", blocked end
   if cursor:find("gatherherbs", 1, true) then return "herb", blocked end
   if cursor:find("mine", 1, true) then return "ore", blocked end
+  if cursor:find("quest", 1, true) then return "quest", blocked end
   local lower = type(name) == "string" and name:lower() or ""
   for _, word in ipairs(CHEST_WORDS) do
     if lower:find("%f[%a]" .. word .. "%f[%A]") then return "chest", blocked end
@@ -139,15 +149,32 @@ end
 
 -- The texts and pre-tokenized words of your unfinished quest objectives, read again only after the
 -- quest log changed (the game hands back new tables for every quest, so not on every look).
-local objectiveTexts, objectiveWords, objectivesDirty = {}, {}, true
+local objectiveTexts, objectiveWords, objectiveClean, questTitles, objectivesDirty = {}, {}, {}, {}, true
 local missedName
 
 local Words
+
+local function TrimLower(text)
+  return (text:lower():gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function StripObjectiveCount(text)
+  local s = TrimLower(text)
+  s = s:gsub("^%d+%s*/%s*%d+%s+", "")
+  s = s:gsub("%s*:%s*%d+%s*/%s*%d+%s*$", "")
+  s = s:gsub("%s*%(%s*%d+%s*/%s*%d+%s*%)%s*$", "")
+  s = s:gsub("%s+%d+%s*/%s*%d+%s*$", "")
+  s = s:gsub("%s+%-%s+.*$", "")
+  s = s:gsub("^%s+", ""):gsub("%s+$", "")
+  if #s < 4 then return "" end
+  return s
+end
 
 local function AddObjective(text)
   local n = #objectiveTexts + 1
   objectiveTexts[n] = text
   objectiveWords[n] = Words(text)
+  objectiveClean[n] = StripObjectiveCount(text)
 end
 
 local function ReadObjectives()
@@ -155,29 +182,66 @@ local function ReadObjectives()
   missedName = nil
   wipe(objectiveTexts)
   wipe(objectiveWords)
+  wipe(objectiveClean)
+  wipe(questTitles)
   local QL = C_QuestLog
   local count = QL and QL.GetNumQuestLogEntries and QL.GetNumQuestLogEntries()
     or GetNumQuestLogEntries and GetNumQuestLogEntries() or 0
   for i = 1, count do
-    local questID
-    if QL and QL.GetQuestIDForLogIndex then
-      questID = QL.GetQuestIDForLogIndex(i)
-    elseif GetQuestLogTitle then
-      questID = select(8, GetQuestLogTitle(i))
-    end
-    local objectives = type(questID) == "number" and questID > 0 and QL and QL.GetQuestObjectives
-      and QL.GetQuestObjectives(questID)
-    if objectives and #objectives > 0 then
-      for _, o in ipairs(objectives) do
-        if type(o.text) == "string" and not o.finished then AddObjective(o.text) end
+    local questID, title, isHeader, isComplete
+    if QL and QL.GetInfo then
+      local info = QL.GetInfo(i)
+      if type(info) == "table" and not issecret(info) then
+        if not issecret(info.isHeader) then isHeader = info.isHeader end
+        if not issecret(info.questID) then questID = info.questID end
+        if not issecret(info.title) and type(info.title) == "string" then title = info.title end
+        if not issecret(info.isComplete) then isComplete = info.isComplete end
       end
-    elseif GetNumQuestLeaderBoards and GetQuestLogLeaderBoard then
-      local num = GetNumQuestLeaderBoards(i)
-      if type(num) == "number" then
-        for j = 1, num do
-          local text, _, done = GetQuestLogLeaderBoard(j, i)
-          if type(text) == "string" and not done then AddObjective(text) end
+    end
+    if not isHeader then
+      if not questID and QL and QL.GetQuestIDForLogIndex then
+        local qid = QL.GetQuestIDForLogIndex(i)
+        if not issecret(qid) then questID = qid end
+      end
+      if (not questID or not title) and GetQuestLogTitle then
+        local t, _, _, hdr, _, comp, _, qid = GetQuestLogTitle(i)
+        if not issecret(hdr) and hdr then isHeader = true end
+        if not questID and not issecret(qid) then questID = qid end
+        if not title and not issecret(t) and type(t) == "string" then title = t end
+        if isComplete == nil and not issecret(comp) then isComplete = (comp == 1 or comp == true) end
+      end
+    end
+    if not isHeader then
+      if isComplete == nil and type(questID) == "number" and questID > 0 and QL and QL.IsComplete then
+        local okC, comp = pcall(QL.IsComplete, questID)
+        if okC and not issecret(comp) then isComplete = comp == true end
+      end
+      local hasObjectives, hasUnfinished = false, false
+      local objectives = type(questID) == "number" and questID > 0 and QL and QL.GetQuestObjectives
+        and QL.GetQuestObjectives(questID)
+      if objectives and #objectives > 0 then
+        hasObjectives = true
+        for _, o in ipairs(objectives) do
+          if type(o.text) == "string" and not issecret(o.text) and not o.finished then
+            hasUnfinished = true
+            AddObjective(o.text)
+          end
         end
+      elseif GetNumQuestLeaderBoards and GetQuestLogLeaderBoard then
+        local num = GetNumQuestLeaderBoards(i)
+        if type(num) == "number" and num > 0 then
+          hasObjectives = true
+          for j = 1, num do
+            local text, _, done = GetQuestLogLeaderBoard(j, i)
+            if type(text) == "string" and not issecret(text) and not done then
+              hasUnfinished = true
+              AddObjective(text)
+            end
+          end
+        end
+      end
+      if title and title ~= "" and (hasUnfinished or (not hasObjectives and not isComplete)) then
+        questTitles[TrimLower(title)] = title
       end
     end
   end
@@ -194,6 +258,14 @@ local HOLDER_WORDS = {
   wreckage = true, debris = true, remains = true,
 }
 
+-- Generic adjectives WoW commonly adds to quest object names but omits from objective lines.
+local MODIFIER_WORDS = {
+  small = true, large = true, old = true, ancient = true, glowing = true, mysterious = true, suspicious = true,
+  abandoned = true, broken = true, damaged = true, cracked = true, loose = true, fresh = true, rotten = true,
+  weathered = true, dusty = true, hidden = true, buried = true, fallen = true, shattered = true, stolen = true,
+  discarded = true, forgotten = true, sealed = true, locked = true, burned = true, charred = true,
+}
+
 function Words(text)
   local words = {}
   for word in text:lower():gmatch("[^%s%p%d]+") do
@@ -205,7 +277,9 @@ end
 local function CleanWords(name)
   local mine = {}
   for word in name:lower():gmatch("[^%s%p%d]+") do
-    if #word >= 2 and not SKIP_WORDS[word] and not HOLDER_WORDS[word] then mine[#mine + 1] = word end
+    if #word >= 2 and not SKIP_WORDS[word] and not HOLDER_WORDS[word] and not MODIFIER_WORDS[word] then
+      mine[#mine + 1] = word
+    end
   end
   return mine
 end
@@ -273,11 +347,22 @@ local function QuestObjective(name)
   return nil
 end
 
+local function SurfaceTooltip(data)
+  if not (TooltipUtil and TooltipUtil.SurfaceArgs and type(data) == "table") then return end
+  pcall(TooltipUtil.SurfaceArgs, data)
+  if type(data.lines) == "table" then
+    for i = 1, #data.lines do
+      pcall(TooltipUtil.SurfaceArgs, data.lines[i])
+    end
+  end
+end
+
 -- Blizzard puts unfinished quest objectives directly in object tooltips, even when the object name
 -- shares no words with the objective text (e.g. "Suspicious Barrel" -> "Stolen Supplies: 0/6").
 local function TooltipQuest(lines)
   if type(lines) ~= "table" then return nil end
   local QO = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.QuestObjective
+  local QT = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.QuestTitle
   if objectivesDirty then ReadObjectives() end
   for i = 2, #lines do
     local line = lines[i]
@@ -286,9 +371,19 @@ local function TooltipQuest(lines)
       if QO and not issecret(line.type) and line.type == QO and not issecret(line.completed) and line.completed ~= true then
         return (not issecret(text) and type(text) == "string") and text or true
       end
+      if QT and not issecret(line.type) and line.type == QT and not issecret(text) and type(text) == "string" then
+        local t = TrimLower(text)
+        if questTitles[t] or next(questTitles) == nil then
+          return text
+        end
+      end
       if not issecret(text) and type(text) == "string" then
+        local lower = TrimLower(text)
+        if questTitles[lower] then return questTitles[lower] end
         for j = 1, #objectiveTexts do
           if text:find(objectiveTexts[j], 1, true) then return objectiveTexts[j] end
+          local clean = objectiveClean[j]
+          if clean and clean ~= "" and lower:find(clean, 1, true) then return objectiveTexts[j] end
         end
       end
     end
@@ -300,7 +395,16 @@ local function UnitQuestObjective()
   if not (C_TooltipInfo and C_TooltipInfo.GetUnit) then return nil end
   local ok, data = pcall(C_TooltipInfo.GetUnit, UNIT)
   if not ok or issecret(data) or type(data) ~= "table" then return nil end
+  SurfaceTooltip(data)
   return TooltipQuest(data.lines)
+end
+
+local function UnitIsQuestRelated()
+  if C_QuestLog and C_QuestLog.UnitIsRelatedToActiveQuest then
+    local ok, yes = pcall(C_QuestLog.UnitIsRelatedToActiveQuest, UNIT)
+    if ok and not issecret(yes) and yes == true then return true end
+  end
+  return false
 end
 
 ---------------------------------------------------------------------------
@@ -311,12 +415,13 @@ local plate, kind, blocked, inRange, seen
 -- While held: the crystal stays where it was until holdUntil (GetTime()); litGUID is the object lit,
 -- heldGUID the one held, heldPlate the nameplate it stays pinned to.
 local holdUntil, litGUID, heldGUID, heldPlate, lootedGUID
+local holdFacing, holdZoom, holdMouseX, holdMouseY
 local waitingPlate = false
 local since = 0
 -- Fading out (a looted object): when it began and the jewel's alpha then.
 local fadeStart, fadeFrom
 local jewelAlpha = 1
-local Release
+local Release, Moving, CaptureView, ViewChanged
 -- /af worlddebug also turns on a trace in chat of what the glow does, as it happens.
 local trace = false
 local polls, lastRaw = 0, nil   -- range checks run, and the game's last answer (for /af worlddebug)
@@ -401,6 +506,10 @@ local function Build()
   driver:Hide()
   driver:SetScript("OnUpdate", function(_, elapsed)
     if fadeStart then
+      if Moving() or ViewChanged() then
+        fadeStart = nil
+        return Release("view changed during fade")
+      end
       local t = (GetTime() - fadeStart) / FADE
       if t >= 1 then
         fadeStart = nil
@@ -409,14 +518,14 @@ local function Build()
       pcall(glow.crystal.actor.SetAlpha, glow.crystal.actor, fadeFrom * (1 - t))
       return
     end
+    if holdUntil then
+      W:CheckHold()
+      return
+    end
     since = since + elapsed
     if since >= CHECK_EVERY then
       since = 0
-      if holdUntil then
-        W:CheckHold()
-      else
-        W:CheckRange()
-      end
+      W:CheckRange()
     end
   end)
 end
@@ -427,6 +536,7 @@ function Release(why, ...)
   if plate or holdUntil then Trace("light off: " .. (why or "?"), ...) end
   plate, kind, blocked, inRange, seen = nil, nil, nil, nil, nil
   holdUntil, litGUID, heldGUID, heldPlate, lootedGUID = nil, nil, nil, nil, nil
+  holdFacing, holdZoom, holdMouseX, holdMouseY = nil, nil, nil, nil
   if glow and not fadeStart then
     glow:Hide()
     glow:ClearAllPoints()
@@ -444,37 +554,94 @@ local function Fade(why, ...)
   if fadeStart or not (plate or holdUntil) or not (glow and glow:IsShown()) then return Release(why, ...) end
   fadeStart, fadeFrom = GetTime(), jewelAlpha
   Release(why, ...)
+  CaptureView()
   driver:Show()
 end
 
 -- Walking, jumping, falling, swimming or flying.
-local function Moving()
+Moving = function()
   local m = IsPlayerMoving and IsPlayerMoving()
   if m ~= nil and not issecret(m) and m then return true end
   local f = IsFalling and IsFalling()
   return f ~= nil and not issecret(f) and f and true or false
 end
 
+local function PlayerFacing()
+  if not GetPlayerFacing then return nil end
+  local ok, f = pcall(GetPlayerFacing)
+  if ok and type(f) == "number" and not issecret(f) then return f end
+  return nil
+end
+
+local function CameraZoom()
+  if not GetCameraZoom then return nil end
+  local ok, z = pcall(GetCameraZoom)
+  if ok and type(z) == "number" and not issecret(z) then return z end
+  return nil
+end
+
+local function AngleDiff(a, b)
+  local d = (a - b) % TWO_PI
+  if d > math.pi then d = d - TWO_PI end
+  return math.abs(d)
+end
+
+CaptureView = function()
+  holdFacing = PlayerFacing()
+  holdZoom = CameraZoom()
+  holdMouseX, holdMouseY = nil, nil
+  if IsMouseButtonDown and (IsMouseButtonDown("LeftButton") or IsMouseButtonDown("RightButton")) then
+    holdMouseX, holdMouseY = GetCursorPosition()
+  end
+end
+
+ViewChanged = function()
+  if IsMouselooking and IsMouselooking() then return true, "camera turning" end
+  local f = PlayerFacing()
+  if holdFacing and f and AngleDiff(f, holdFacing) > HOLD_TURN_LIMIT then
+    return true, "you turned"
+  end
+  local z = CameraZoom()
+  if holdZoom and z and math.abs(z - holdZoom) > 0.05 then
+    return true, "camera zoomed"
+  end
+  if IsMouseButtonDown and (IsMouseButtonDown("LeftButton") or IsMouseButtonDown("RightButton")) then
+    local mx, my = GetCursorPosition()
+    if not holdMouseX then
+      holdMouseX, holdMouseY = mx, my
+    elseif mx and my and (math.abs(mx - holdMouseX) > 2 or math.abs(my - holdMouseY) > 2) then
+      return true, "camera orbiting"
+    end
+  else
+    holdMouseX, holdMouseY = nil, nil
+  end
+  return false
+end
+
 -- The game dropped the object (you turned away, its nameplate went): the crystal stays where it was,
--- faint, for HOLD s, as long as you stand still. The same object back in that time takes it again
--- without a ping.
+-- faint, for HOLD s, as long as you stand still and don't turn/drag/zoom the camera. The same object
+-- back in that time takes it again without a ping.
 -- The game won't tell addons where a nameplate is, so the crystal stays pinned to the hidden nameplate,
--- which keeps its last spot on screen; once you move, that spot is no longer over the object.
+-- which keeps its last spot on screen; once you move or rotate, that spot is no longer over the object.
 local function Hold(why, ...)
   if holdUntil then return end
   if not (plate and glow and glow:IsShown()) then return Release(why, ...) end
   if litGUID and litGUID == lootedGUID then return Fade("object was looted") end
   if Moving() then return Release(why .. ", while you move", ...) end
+  if IsMouselooking and IsMouselooking() then return Release(why .. ", camera turning", ...) end
   Trace("held: " .. why, ...)
   heldPlate, plate, inRange, seen = plate, nil, nil, nil
   heldGUID, holdUntil = litGUID, GetTime() + HOLD
+  CaptureView()
   JewelAlpha(0.35)
 end
 
 function W:CheckHold()
   if not holdUntil then return end
   if Moving() then return Release("you moved") end
-  if GetTime() >= holdUntil then Release("not picked again within %d s", HOLD) end
+  local changed, reason = ViewChanged()
+  if changed then return Release(reason) end
+  if GetTime() >= holdUntil then Release("not picked again within %.1f s", HOLD) end
 end
 
 local function Tint(t, c, a)
@@ -641,7 +808,7 @@ function W:Evaluate()
   end
   local name = UnitName(UNIT)
   if type(name) ~= "string" or issecret(name) then return Release("the object has no name") end
-  local objective = QuestObjective(name) or UnitQuestObjective()
+  local objective = UnitIsQuestRelated() or QuestObjective(name) or UnitQuestObjective()
   local newKind, newBlocked = W.Kind(name, CursorName(), objective)
   -- The cursor says "unable" for an object that is only too far away as well: it means you can't
   -- use it (skill too low) only once you're in reach.
@@ -693,6 +860,7 @@ local function WorldCursorLines()
   local ok, data = pcall(C_TooltipInfo.GetWorldCursor)
   if not ok or type(data) ~= "table" or type(data.lines) ~= "table" or not data.lines[1] then return nil end
   if Enum and Enum.TooltipDataType and data.type == Enum.TooltipDataType.Unit then return nil end
+  SurfaceTooltip(data)
   return data.lines
 end
 
@@ -774,11 +942,25 @@ end
 ---------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------
+local WORLD_EVENTS = { "PLAYER_SOFT_INTERACT_CHANGED", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "LOOT_READY",
+  "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
+  "WORLD_CURSOR_TOOLTIP_UPDATE", "SKILL_LINES_CHANGED", "PLAYER_STARTED_MOVING" }
 local events = CreateFrame("Frame")
-for _, ev in ipairs({ "PLAYER_SOFT_INTERACT_CHANGED", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "LOOT_READY",
-  "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_LOGOUT",
-  "WORLD_CURSOR_TOOLTIP_UPDATE", "SKILL_LINES_CHANGED", "PLAYER_STARTED_MOVING" }) do
-  pcall(events.RegisterEvent, events, ev)
+pcall(events.RegisterEvent, events, "PLAYER_LOGOUT")
+local worldEventsState = "off"
+SyncWorldEvents = function(want, needCombatEnd)
+  local state = want and "on" or (needCombatEnd and "combat" or "off")
+  if state == worldEventsState then return end
+  worldEventsState = state
+  events:UnregisterAllEvents()
+  pcall(events.RegisterEvent, events, "PLAYER_LOGOUT")
+  if want then
+    for _, ev in ipairs(WORLD_EVENTS) do
+      pcall(events.RegisterEvent, events, ev)
+    end
+  elseif needCombatEnd then
+    pcall(events.RegisterEvent, events, "PLAYER_REGEN_ENABLED")
+  end
 end
 -- The quest log changes in bursts (looting, every objective tick): one look after the burst.
 local questLookSoon = false
@@ -869,9 +1051,10 @@ function W:Debug()
   end
   local name = UnitName(UNIT)
   local cursor = CursorName()
+  local questRelated = UnitIsQuestRelated()
   local objective = type(name) == "string" and not issecret(name) and (QuestObjective(name) or UnitQuestObjective()) or nil
-  print("  object: " .. Show(name) .. ", cursor: " .. Show(cursor) .. ", objective: " .. Show(objective))
-  local k, b = W.Kind(name, cursor, objective)
+  print("  object: " .. Show(name) .. ", cursor: " .. Show(cursor) .. ", questRelated: " .. Show(questRelated) .. ", objective: " .. Show(objective))
+  local k, b = W.Kind(name, cursor, questRelated or objective)
   print("  kind: " .. Show(k) .. (b and " (can't use yet)" or "") .. ", nameplate: "
     .. Show(C_NamePlate and C_NamePlate.GetNamePlateForUnit(UNIT) ~= nil)
     .. ", in reach: " .. Show(UnitIsInInteractRange and UnitIsInInteractRange(UNIT))
