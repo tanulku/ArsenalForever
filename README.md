@@ -1,9 +1,10 @@
 # Arsenal Forever
 
-**Version:** `1.0.0` (Release)  
+**Version:** `1.1.0` (Release)  
 **Target Client:** World of Warcraft Forever (`Interface: 16001`)  
 **Author:** tanulku  
 **License:** MIT (see [LICENSE](LICENSE))  
+**Support / Donations:** [Buy me a coffee on Ko-fi](https://ko-fi.com/tanulku)  
 **Status:** Release — combines all features of **Range Forever** and **Nemesis Forever** into one standalone addon.
 
 > **Upgrading from standalone addons?** Arsenal Forever uses its own folder and SavedVariables (`ArsenalForeverDB` / `ArsenalForeverCharDB`). If you previously ran `RangeForever` or `NemesisForever`, disable them in the AddOns list to prevent duplicate overlays and alerts (Arsenal Forever will print a reminder on login if either is still loaded).
@@ -26,17 +27,18 @@ Arsenal Forever brings range combat utilities, world gathering helpers, and worl
 - **Low-Health Execute Marker**: Pulsing **Red Skull** overlay above low-HP hostile enemy nameplates (multi-enemy, event-only, secret-safe `C_CurveUtil.CreateCurve()` + `UnitHealthPercent()` piped to `SetAlpha()`, readable fallback). Independent **Players** & **NPCs** checkboxes (both off = disabled, 0% CPU), **HP** threshold (`5%–50%`), live **Height** offset (`−60` to `+100 px`, calibrated `0` baseline), and **Test** preview.
 
 ### World — Gathering, Quest Crystal & Mount Swap
-- **Floating World Crystal**: Marks herbs, ore veins, chests, containers, and unfinished quest objective objects in front of you (blue: usable, red: skill too low, black: profession not learned).
+- **Floating World Crystal**: Marks herbs, ore veins, chests, containers, and unfinished quest objective objects in front of you — and distant mouseover cursor marks match the same crystal colors (blue: usable, red: skill too low or locked chest, black: profession not learned).
 - **Optional Sound Ping**: Configurable cooldown before the same object can ping again.
 - **Compound & Quest Tooltip Matching**: Pre-tokenized quest objectives and `QuestObjective` tooltip scanning catch pickable quest items cleanly without frame-by-frame churn.
 - **Mount Trinket Swap**: Automatically swaps selected trinkets on mount and restores your previous trinkets on dismount or when targeting an enemy while mounted. Defers swaps safely during combat, casting, channeling, or looting.
 - **Herb & Mineral Tracking**: Optional automatic switcher (`2–10 s`, default `3 s`) that alternates *Find Herbs* and *Find Minerals* out of combat when both are known (0% CPU when off or missing either skill). Auto-pauses in combat, casting/looting, dead, or while another tracking spell (like *Track Humanoids*) is active. Includes a safe `/click ArsenalForeverTrackBtn` macro fallback if the client requires a keypress.
 - **Standalone World Map Window (`WorldMap.lua`)**: Clean borderless floating map card (`/af map` or **Open Map** under **World**) with smooth rounded corners, a soft 3D drop shadow, and a fade-on-hover header (left-aligned title, player-arrow & back-arrow controls, `-`/`+` opacity, close), completely isolated from Blizzard's `M` map and `Shift+M` battlefield map — drag to move, drag the bottom-right corner grip or use **Width** (`260–960 px`) to resize cleanly, adjust **Opacity** (`30%–100%`, header `-`/`+` or settings stepper), renders discovered exploration overlays, live Battleground objectives (Alliance/Horde ownership, contested & destroyed bunkers/towers/graveyards/nodes with capture countdown tooltips across Alterac Valley, Arathi Basin, and more), BG flags and vehicles/carts, your corpse marker, open-world coordinates, and a rotating player arrow with circular class-colored party/raid dots (`Media/dot.tga`), plus parent-map zoom (Right-click / back arrow) and return-to-zone. Zero CPU while closed.
 
-### Items — Fast Loot, Item Lock & Vendor Restock
+### Items — Fast Loot, Item Lock, Vendor Restock & Torch Helper
 - **Fast Loot**: Loots everything from a corpse the moment it opens (hold Shift to view the loot window normally). Only listens to `LOOT_READY` while enabled.
 - **Item Lock**: `Alt+Right-click` bag items to mark them with a padlock and guard against accidental vendor sales (auto-buyback) or destruction.
 - **Vendor Restock**: Opens a confirmation popup when visiting a vendor that stocks supported supplies you need (hold Shift to skip), displaying each item's name, exact quantity, line price, and total cost before buying. **Best usable** selection and **Specialty Bags** detection cover WoW Forever (`16001`) **Reagent Bags** (`Enum.BagIndex.ReagentBag` / bag `5`), **Quivers**, **Ammo Pouches**, and profession bags — auto-filling matching specialty bags to capacity without downgrading equipped tiers (including specialty faction/crafted arrows & bullets), routing purchases into them, and offering a **Test Popup** preview.
+- **Night Watchman's Torch Helper (`Torch.lua`)**: Conditional relight prompt in **Items** that stays hidden at 0% CPU unless the Night Watchman's Torch is in your bags. Displays a Shift+draggable rounded-corner icon with a soft translucent black rim and drop shadow out of combat whenever the torch goes out after combat, water, or expiration — hiding automatically in combat — with optional keybind (or `/click ArsenalForeverTorchBtn`), optional *Night & indoors only* filter, **Preview**, and **Reset**.
 
 ### Nemesis — World-PvP Rivalry Ledger & PvP Settings
 - **Rivalry Ledger & Hate Meter**: Tracks enemy players who kill you in open-world PvP, calculates hate scores (`0–100`) and ranks (`Stranger` → `Blood Nemesis`), logs encounter history, and supports pinning, muting, notes, manual adjustments, forgiving, and Armory links.
@@ -105,9 +107,17 @@ Also registered in Blizzard's **AddOn Compartment** menu and **Options → AddOn
 
 ---
 
+## Support the Project
+
+Arsenal Forever is free and open source. If you enjoy using it and would like to support ongoing development, you can buy me a coffee on Ko-fi:
+
+- **Ko-fi:** [https://ko-fi.com/tanulku](https://ko-fi.com/tanulku)
+
+---
+
 ## Release Information & CurseForge Packaging
 
-- **Channel:** Release (`v1.0.0`)
+- **Channel:** Release (`v1.1.0`)
 - **SavedVariables:** `ArsenalForeverDB` (account-wide, including `ArsenalForeverDB.nemesis`), `ArsenalForeverCharDB` (per character: ready-icon slots, mount trinkets, item locks).
 - **Packaging:** Configured via `.pkgmeta` (`package-as: ArsenalForever`, `manual-changelog: CHANGELOG.md`, ignoring `.github`) and `.github/workflows/release.yml` (`BigWigsMods/packager@v2` triggered on `v*` git tags).
 - **Known Forever `16001` API Limits:** Because WoW Forever ships Midnight-era secret-value rules (`issecretvalue`), `COMBAT_LOG_EVENT_UNFILTERED` and `C_DeathRecap` are never used; enemy identity/target/range reads degrade cleanly when the client hides values in restricted contexts.
@@ -117,6 +127,11 @@ Also registered in Blizzard's **AddOn Compartment** menu and **Options → AddOn
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for full release notes.
+
+### `1.1.0` (2026-12-21) — Night Watchman's Torch Helper & Gathering Polish
+- **Items:** Added **Night Watchman's Torch Helper** (`Torch.lua`), conditional on carrying the torch in your bags (0% CPU otherwise), with a Shift+draggable rounded-corner icon, soft translucent black rim & drop shadow, optional keybind (or `/click ArsenalForeverTorchBtn`), optional *Night & indoors only* filter, **Preview**, and **Reset**.
+- **World:** Distant mouseover cursor marks now match the 3D crystal colors (blue: usable, red: skill too low or locked chest, black: profession not learned), and tightened **World** tab vertical spacing so **Standalone World Map** sits higher.
+- **Fixes:** Fixed the `ItemLock.lua` forbidden-object Lua error when scanning UI frames across restricted Blizzard aura frames and hardened frame/tooltip inspection helpers with `pcall` guards.
 
 ### `1.0.0` (2026-12-20) — Initial Release
 - Standalone initial release combining **Range Forever** (`v0.8.3-beta` + friendly-target, retried BG killing-blow, quest-object, and performance fixes) and **Nemesis Forever** (`v0.1.0`) under `ArsenalForeverDB` / `ArsenalForeverCharDB` (`/af`, `/arsenal`, `/nemesis`, `/nf`).

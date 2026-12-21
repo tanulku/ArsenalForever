@@ -1074,7 +1074,7 @@ local function Build()
     trackStatus:Refresh()
   end)
 
-  h = Heading(worldPage, "Mount Trinket Swap", 18, -266, 682)
+  h = Heading(worldPage, "Mount Trinket Swap", 18, -250, 682)
   local mountSwap = Track(Check(worldPage, "Swap trinkets when mounted", "mountSwap",
     "Puts on the trinkets below when you mount, and puts your own trinkets back when you dismount."))
   mountSwap:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
@@ -1087,11 +1087,11 @@ local function Build()
   mountNote:SetSpacing(2)
   mountNote:SetText("Drag a trinket (such as Carrot on a Stick) onto a slot below. Swaps blocked by combat, casting, or looting happen the moment they end. Equipping an on-use trinket starts a 30 second cooldown on it. Right-click a slot to clear it.")
   local upper = Track(TrinketSlot(worldPage, 13, "Upper trinket slot"))
-  upper:SetPoint("TOPLEFT", mountNote, "BOTTOMLEFT", 6, -16)
+  upper:SetPoint("TOPLEFT", mountNote, "BOTTOMLEFT", 6, -12)
   local lower = Track(TrinketSlot(worldPage, 14, "Lower trinket slot"))
   lower:SetPoint("LEFT", upper, "LEFT", 340, 0)
 
-  h = Heading(worldPage, "Standalone World Map", 18, -422, 682)
+  h = Heading(worldPage, "Standalone World Map", 18, -400, 682)
   local mapToggleBtn = Button(worldPage, "Open Map", 96, function()
     if ns.WorldMap then ns.WorldMap:Toggle() end
   end)
@@ -1179,7 +1179,7 @@ local function Build()
   end
 
   -------------------------------------------------------------------------
-  -- Tab 3: Items (Fast loot + Item lock + Vendor restock)
+  -- Tab 3: Items (Fast loot + Item lock + Vendor restock + conditional Torch)
   -------------------------------------------------------------------------
   local itemsPage = NewPage()
 
@@ -1255,6 +1255,166 @@ local function Build()
     ns.Restock.OnStateChanged = function()
       if frame and frame:IsShown() then
         RefreshRestockUI()
+      end
+    end
+  end
+
+  -- Conditional Night Watchman's Torch section (shown only while carried in bags)
+  local torchSection = CreateFrame("Frame", nil, itemsPage)
+  torchSection:SetSize(718, 88)
+  torchSection:SetPoint("TOPLEFT", 0, -396)
+  torchSection:Hide()
+
+  h = Heading(torchSection, "Night Watchman's Torch", 18, 0, 682)
+
+  local torchOn = Track(Check(torchSection, "Torch relight prompt", "torchHelper",
+    "Shows a small Shift+draggable relight button out of combat whenever your Night Watchman's Torch goes out. WoW requires a click or keypress to use bag items."))
+  torchOn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
+
+  local torchNight = Track(Check(torchSection, "Night & indoors only", "torchNightOnly",
+    "Only show the torch prompt at night (20:00–06:00 server time) or indoors (caves and crypts)."))
+  torchNight:SetPoint("LEFT", torchOn, "LEFT", 174, 0)
+
+  local torchKeyLbl = Text(torchSection, 12, C.INK)
+  torchKeyLbl:SetPoint("LEFT", torchOn, "LEFT", 346, 0)
+  torchKeyLbl:SetText("Key")
+
+  local torchKeyBtn = Button(torchSection, "Not bound", 118, nil, 22)
+  torchKeyBtn:SetPoint("LEFT", torchKeyLbl, "RIGHT", 6, 0)
+  torchKeyBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  AttachTooltip(torchKeyBtn, "Optional keybind to light Night Watchman's Torch (or use /click ArsenalForeverTorchBtn). Left-click and press a key, mouse button, or Shift+Scroll; Esc cancels; Right-click clears.")
+
+  local torchPreview = Button(torchSection, "Preview", 74, function()
+    if ns.Torch then ns.Torch:Preview() end
+  end)
+  torchPreview:SetPoint("LEFT", torchOn, "LEFT", 540, 0)
+  AttachTooltip(torchPreview, "Show the relight button for 12 seconds so you can Shift+Drag it to a comfortable spot (Right-click to close).")
+
+  local torchReset = Button(torchSection, "Reset", 62, function()
+    if ns.Torch then ns.Torch:ResetPosition() end
+  end)
+  torchReset:SetPoint("LEFT", torchPreview, "RIGHT", 6, 0)
+  AttachTooltip(torchReset, "Reset the torch relight button back to its default screen position.")
+
+  local torchStatus = Text(torchSection, 11, C.INK_MUTED)
+  torchStatus:SetPoint("TOPLEFT", torchOn, "BOTTOMLEFT", 2, -6)
+  torchStatus:SetWidth(676)
+
+  local TORCH_IGNORE_KEYS = {
+    LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true,
+    LALT = true, RALT = true, LMETA = true, RMETA = true, UNKNOWN = true,
+  }
+  local TORCH_MOUSE_MAP = {
+    MiddleButton = "BUTTON3",
+    Button4 = "BUTTON4",
+    Button5 = "BUTTON5",
+  }
+  local torchCapturing = false
+
+  local function TorchModPrefix()
+    local p = ""
+    if IsAltKeyDown and IsAltKeyDown() then p = p .. "ALT-" end
+    if IsControlKeyDown and IsControlKeyDown() then p = p .. "CTRL-" end
+    if IsShiftKeyDown and IsShiftKeyDown() then p = p .. "SHIFT-" end
+    return p
+  end
+
+  local function RefreshTorchSection()
+    local has = ns.Torch and ns.Torch:HasTorch() or false
+    torchSection:SetShown(has)
+    if not has then return end
+    local on = ns.db and ns.db.torchHelper and true or false
+    torchNight:SetEnabled(on)
+    torchNight:SetAlpha(on and 1 or 0.45)
+    if not torchCapturing and ns.Torch then
+      torchKeyBtn:SetText(ns.Torch:FormatKey(ns.Torch:GetBinding()))
+    end
+    torchStatus:SetText(ns.Torch and ns.Torch:StatusText() or "")
+  end
+
+  local function StopTorchCapture()
+    if not torchCapturing then return end
+    torchCapturing = false
+    pcall(itemsPage.UnregisterEvent, itemsPage, "PLAYER_REGEN_DISABLED")
+    torchKeyBtn:EnableKeyboard(false)
+    torchKeyBtn:EnableMouseWheel(false)
+    if not InCombatLockdown() and torchKeyBtn.SetPropagateKeyboardInput then
+      pcall(torchKeyBtn.SetPropagateKeyboardInput, torchKeyBtn, true)
+    end
+    RefreshTorchSection()
+  end
+
+  torchKeyBtn:SetScript("OnClick", function(_, btn)
+    if torchCapturing then
+      local mapped = TORCH_MOUSE_MAP[btn]
+      if mapped and ns.Torch then
+        ns.Torch:SetBinding(TorchModPrefix() .. mapped)
+      end
+      StopTorchCapture()
+      return
+    end
+    if btn == "RightButton" then
+      if ns.Torch then ns.Torch:SetBinding("") end
+      RefreshTorchSection()
+      return
+    end
+    if InCombatLockdown() then
+      ns.Print("Cannot change torch keybind while in combat.")
+      return
+    end
+    torchCapturing = true
+    torchKeyBtn:SetText("Press a key...")
+    torchKeyBtn:EnableKeyboard(true)
+    torchKeyBtn:EnableMouseWheel(true)
+    if torchKeyBtn.SetPropagateKeyboardInput then
+      pcall(torchKeyBtn.SetPropagateKeyboardInput, torchKeyBtn, false)
+    end
+    pcall(itemsPage.RegisterEvent, itemsPage, "PLAYER_REGEN_DISABLED")
+  end)
+
+  torchKeyBtn:SetScript("OnKeyDown", function(_, key)
+    if not torchCapturing then return end
+    if key == "ESCAPE" then
+      StopTorchCapture()
+      return
+    end
+    if TORCH_IGNORE_KEYS[key] then return end
+    if ns.Torch then ns.Torch:SetBinding(TorchModPrefix() .. key) end
+    StopTorchCapture()
+  end)
+
+  torchKeyBtn:SetScript("OnMouseWheel", function(_, delta)
+    if not torchCapturing then return end
+    local wheel = delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN"
+    if ns.Torch then ns.Torch:SetBinding(TorchModPrefix() .. wheel) end
+    StopTorchCapture()
+  end)
+
+  torchOn:HookScript("OnClick", RefreshTorchSection)
+  torchNight:HookScript("OnClick", RefreshTorchSection)
+
+  function torchSection:Refresh()
+    RefreshTorchSection()
+  end
+  Track(torchSection)
+
+  itemsPage:HookScript("OnShow", function()
+    if ns.Torch then ns.Torch:SetOptionsOpen(true) end
+    RefreshTorchSection()
+  end)
+  itemsPage:HookScript("OnHide", function()
+    StopTorchCapture()
+    if ns.Torch then ns.Torch:SetOptionsOpen(false) end
+  end)
+  frame:HookScript("OnHide", StopTorchCapture)
+  itemsPage:HookScript("OnEvent", function(_, ev)
+    if ev == "PLAYER_REGEN_DISABLED" then StopTorchCapture() end
+  end)
+
+  if ns.Torch then
+    ns.Torch.OnStateChanged = function()
+      if frame and frame:IsShown() and itemsPage:IsShown() then
+        RefreshTorchSection()
       end
     end
   end

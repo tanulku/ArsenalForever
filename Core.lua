@@ -55,6 +55,9 @@ ns.DEFAULTS = {
   worldMapOpen = false,   -- standalone floating World Map window open state (WorldMap.lua)
   worldMapWidth = 480,    -- standalone World Map width in px (260-960)
   worldMapAlpha = 1.0,    -- standalone World Map opacity (0.30-1.00)
+  torchHelper = false,    -- relight prompt for Night Watchman's Torch when in bags (Torch.lua)
+  torchNightOnly = false, -- only show torch prompt at night (20:00-06:00) or indoors
+  torchKey = "",          -- optional keybind to light Night Watchman's Torch
   trackSwap = false,             -- alternate Find Herbs & Find Minerals automatically (TrackSwap.lua)
   trackSwapInterval = 3,         -- s; delay between tracking swaps
   hunterGrowlOffPvP = true,      -- auto-disable pet Growl in Battlegrounds & Arenas (Hunter.lua)
@@ -157,6 +160,7 @@ function ns:ApplySettings()
   if ns.Restock then ns.Restock:ApplySettings() end
   ns.World:Apply()
   if ns.WorldMap then ns.WorldMap:ApplySettings() end
+  if ns.Torch then ns.Torch:ApplySettings() end
   if ns.TrackSwap then ns.TrackSwap:ApplySettings() end
   if ns.Hunter then ns.Hunter:ApplySettings() end
   if ns.Nemesis then ns.Nemesis:SetEnabled(ns.db.nemesisEnabled) end
@@ -351,6 +355,8 @@ SlashCmdList.ARSENALFOREVER = function(msg)
     if ns.WorldMap then ns.WorldMap:Toggle() end
   elseif msg == "mapdebug" then
     if ns.WorldMap then ns.WorldMap:Debug() end
+  elseif msg == "torchdebug" then
+    if ns.Torch then ns.Torch:Debug() end
   elseif msg == "trackdebug" then
     if ns.TrackSwap then ns.TrackSwap:Debug() end
   elseif msg == "hunter" then

@@ -175,16 +175,32 @@ local function ValidBagSlot(bag, slot)
   return bag >= -2 and bag <= 17 and slot >= 1 and slot <= 200
 end
 
+local function IsForbidden(fr)
+  if type(fr) ~= "table" then return true end
+  local fn = fr.IsForbidden
+  if type(fn) ~= "function" then return false end
+  local ok, forb = pcall(fn, fr)
+  if not ok or issecret(forb) then return true end
+  return forb == true
+end
+
 local function SafeVisible(fr)
-  if not (fr and type(fr.IsVisible) == "function") then return false end
-  local vis = fr:IsVisible()
-  return not issecret(vis) and vis == true
+  if IsForbidden(fr) or type(fr.IsVisible) ~= "function" then return false end
+  local ok, vis = pcall(fr.IsVisible, fr)
+  return ok and not issecret(vis) and vis == true
 end
 
 local function SafeShown(fr)
-  if not (fr and type(fr.IsShown) == "function") then return false end
-  local shown = fr:IsShown()
-  return not issecret(shown) and shown == true
+  if IsForbidden(fr) or type(fr.IsShown) ~= "function" then return false end
+  local ok, shown = pcall(fr.IsShown, fr)
+  return ok and not issecret(shown) and shown == true
+end
+
+local function SafeParent(fr)
+  if IsForbidden(fr) or type(fr.GetParent) ~= "function" then return nil end
+  local ok, p = pcall(fr.GetParent, fr)
+  if not ok or IsForbidden(p) then return nil end
+  return p
 end
 
 local function HookBagFrame(bf)
@@ -201,7 +217,7 @@ local function HookBagFrame(bf)
 end
 
 local function AddBagFrame(bf)
-  if bf and not (bf.IsForbidden and bf:IsForbidden()) and not blizzardFrameSet[bf] then
+  if not IsForbidden(bf) and not blizzardFrameSet[bf] then
     blizzardFrameSet[bf] = true
     bagFrames[#bagFrames + 1] = bf
     if hooksInstalled then HookBagFrame(bf) end
@@ -222,14 +238,11 @@ local function IsBlizzardBagFrame(frame)
 end
 
 local function IsBlizzardButton(button)
-  if not button or (button.IsForbidden and button:IsForbidden()) or not button.GetParent then return false end
-  local p = button:GetParent()
-  if not p or (p.IsForbidden and p:IsForbidden()) then return false end
+  local p = SafeParent(button)
+  if not p then return false end
   if blizzardFrameSet[p] then return true end
-  if p.GetParent then
-    local gp = p:GetParent()
-    if gp and not (gp.IsForbidden and gp:IsForbidden()) and blizzardFrameSet[gp] then return true end
-  end
+  local gp = SafeParent(p)
+  if gp and blizzardFrameSet[gp] then return true end
   return false
 end
 
@@ -242,7 +255,7 @@ end
 
 local function AnyMarkedAddonVisible()
   for b, blizzard in pairs(marked) do
-    if not blizzard and not (b.IsForbidden and b:IsForbidden()) and SafeVisible(b) then return true end
+    if not blizzard and SafeVisible(b) then return true end
   end
   return false
 end
@@ -253,15 +266,15 @@ local function ForEachBagButton(fn)
       if frame.EnumerateValidItems then
         for a, b in frame:EnumerateValidItems() do
           local btn = type(b) == "table" and b or (type(a) == "table" and a)
-          if btn and not (btn.IsForbidden and btn:IsForbidden()) and SafeVisible(btn) then fn(btn) end
+          if btn and SafeVisible(btn) then fn(btn) end
         end
-      else
-        local name = frame:GetName()
-        if name and not issecret(name) then
+      elseif type(frame.GetName) == "function" then
+        local ok, name = pcall(frame.GetName, frame)
+        if ok and type(name) == "string" and not issecret(name) then
           for j = 1, 40 do
             local b = _G[name .. "Item" .. j]
             if not b then break end
-            if not (b.IsForbidden and b:IsForbidden()) and SafeVisible(b) then fn(b) end
+            if SafeVisible(b) then fn(b) end
           end
         end
       end
@@ -270,15 +283,18 @@ local function ForEachBagButton(fn)
 end
 
 local function HookAddonContainer(button)
-  if not button or (button.IsForbidden and button:IsForbidden()) or not button.GetParent then return end
-  local cur = button:GetParent()
+  if IsForbidden(button) or type(button.GetParent) ~= "function" then return end
+  local ok, cur = pcall(button.GetParent, button)
+  if not ok then return end
   local top = nil
   local steps = 0
   while cur and cur ~= UIParent and cur ~= WorldFrame and steps < 20 do
     steps = steps + 1
-    if (cur.IsForbidden and cur:IsForbidden()) or IsBlizzardBagFrame(cur) then return end
+    if IsForbidden(cur) or IsBlizzardBagFrame(cur) then return end
     top = cur
-    cur = cur.GetParent and cur:GetParent()
+    if type(cur.GetParent) ~= "function" then break end
+    ok, cur = pcall(cur.GetParent, cur)
+    if not ok then return end
   end
   if not top or hookedAddonContainers[top] then return end
   hookedAddonContainers[top] = true
@@ -287,7 +303,7 @@ end
 
 -- Bag and slot of an item button across Blizzard bags and common custom bag addons.
 local function BagSlot(button, blizzard)
-  if not button or (button.IsForbidden and button:IsForbidden()) then return end
+  if IsForbidden(button) then return end
   local slotFallback = SafeCallID(button, "GetID")
   local slotField = SafeNum(button.SlotID) or SafeNum(button.slotID) or SafeNum(button.slotId) or SafeNum(button.slot)
 
@@ -344,8 +360,8 @@ local function BagSlot(button, blizzard)
   end
 
   -- 8. Parent:GetBagID()
-  local parent = button.GetParent and button:GetParent()
-  if parent and not (parent.IsForbidden and parent:IsForbidden()) then
+  local parent = SafeParent(button)
+  if parent then
     if type(parent.GetBagID) == "function" then
       local bag = SafeCallID(parent, "GetBagID")
       if ValidBagSlot(bag, slotFallback) then return bag, slotFallback end
@@ -364,11 +380,10 @@ local function ResolveMouseButton()
     if ok and type(foci) == "table" then
       for i = 1, #foci do
         local fr = foci[i]
-        if type(fr) == "table" and not (fr.IsForbidden and fr:IsForbidden()) then
+        if not IsForbidden(fr) then
           if BagSlot(fr, marked[fr] or IsBlizzardButton(fr)) ~= nil then return fr end
-          local p = fr.GetParent and fr:GetParent()
-          if type(p) == "table" and not (p.IsForbidden and p:IsForbidden())
-            and BagSlot(p, marked[p] or IsBlizzardButton(p)) ~= nil then
+          local p = SafeParent(fr)
+          if p and BagSlot(p, marked[p] or IsBlizzardButton(p)) ~= nil then
             return p
           end
         end
@@ -386,7 +401,7 @@ end
 -- down on it, so the click can't sell it. The rest of the time it moves freely, to the bank too.
 local function HoldAt(button)
   if not (button and merchantOpen and On() and C_Item and C_Item.LockItem and ItemLocation) then return end
-  if button.IsForbidden and button:IsForbidden() then return end
+  if IsForbidden(button) then return end
   local bag, slot = BagSlot(button, marked[button] or IsBlizzardButton(button))
   if not (bag and L:IsLocked(ItemID(bag, slot))) then return end
   local loc = ItemLocation:CreateFromBagAndSlot(bag, slot)
@@ -395,16 +410,21 @@ end
 
 local function ToggleAt(button)
   if not (button and On() and IsAltKeyDown()) then return end
-  if button.IsForbidden and button:IsForbidden() then return end
+  if IsForbidden(button) then return end
   local isBliz = marked[button] or IsBlizzardButton(button)
   local id, link
   local bag, slot = BagSlot(button, isBliz)
   if bag then id, link = ItemID(bag, slot), ItemLink(bag, slot) end
   -- A bag addon button without recognized bag/slot: the item in its tooltip, if it is in your bags.
-  if not id and SafeShown(GameTooltip) and GameTooltip:GetOwner() == button then
-    local _, tipLink = GameTooltip:GetItem()
-    local tipID = LinkID(tipLink)
-    if tipID and OwnedCount(tipID) > 0 then id, link = tipID, tipLink end
+  if not id and SafeShown(GameTooltip) and type(GameTooltip.GetOwner) == "function" then
+    local okOwner, owner = pcall(GameTooltip.GetOwner, GameTooltip)
+    if okOwner and owner == button and type(GameTooltip.GetItem) == "function" then
+      local okItem, _, tipLink = pcall(GameTooltip.GetItem, GameTooltip)
+      if okItem then
+        local tipID = LinkID(tipLink)
+        if tipID and OwnedCount(tipID) > 0 then id, link = tipID, tipLink end
+      end
+    end
   end
   if not id then return end
   L:Toggle(id, link)
@@ -412,7 +432,7 @@ local function ToggleAt(button)
 end
 
 function Mark(button, blizzard)
-  if not button or (button.IsForbidden and button:IsForbidden()) then return end
+  if IsForbidden(button) then return end
   local isBliz = (blizzard or marked[button] or IsBlizzardButton(button)) and true or false
   if isBliz and not globalClicks and not button.rangeForeverHooked then
     button.rangeForeverHooked = true
@@ -441,7 +461,7 @@ function Mark(button, blizzard)
   local show = bag ~= nil and L:IsLocked(ItemID(bag, slot))
   if show then
     anyShown = true
-    ov:SetFrameLevel((button.GetFrameLevel and button:GetFrameLevel() or 0) + 10)
+    ov:SetFrameLevel((SafeCallID(button, "GetFrameLevel") or 0) + 10)
     if ov.icon then ov.icon:Show() end
     ov:Show()
   else
@@ -455,7 +475,7 @@ end
 
 local function OnItemButtonUpdate(button)
   if not (button and Active()) then return end
-  if button.IsForbidden and button:IsForbidden() then return end
+  if IsForbidden(button) then return end
   if marked[button] ~= nil then
     L:Refresh()
     return
@@ -478,7 +498,7 @@ local function Scan(force)
   lastScan = GetTime()
   local frame = EnumerateFrames()
   while frame do
-    if marked[frame] == nil and not (frame.IsForbidden and frame:IsForbidden()) and SafeVisible(frame) then
+    if marked[frame] == nil and SafeVisible(frame) then
       if BagSlot(frame, false) ~= nil and not IsBlizzardButton(frame) then
         Mark(frame, false)
       end
@@ -523,7 +543,7 @@ local function RunRefresh()
   end
   -- Hidden buttons are marked again when they show (bag OnShow hooks, ScanOnOpen).
   for b, blizzard in pairs(marked) do
-    if not blizzard and not (b.IsForbidden and b:IsForbidden()) and SafeVisible(b) then
+    if not blizzard and SafeVisible(b) then
       Mark(b, false)
     end
   end
@@ -541,18 +561,18 @@ function L:Refresh()
 end
 
 local function TooltipHasLockLine(tip)
-  if not (tip and tip.NumLines and tip.GetName) then return false end
-  local name = tip:GetName()
-  if not name or issecret(name) then return false end
-  local n = tip:NumLines()
-  if type(n) ~= "number" or issecret(n) or n <= 0 then return false end
+  if IsForbidden(tip) or type(tip.NumLines) ~= "function" or type(tip.GetName) ~= "function" then return false end
+  local okName, name = pcall(tip.GetName, tip)
+  if not okName or type(name) ~= "string" or issecret(name) then return false end
+  local okNum, n = pcall(tip.NumLines, tip)
+  if not okNum or type(n) ~= "number" or issecret(n) or n <= 0 then return false end
   local first = n - 3
   if first < 1 then first = 1 end
   for i = first, n do
     local line = _G[name .. "TextLeft" .. i]
-    if line and line.GetText then
-      local text = line:GetText()
-      if type(text) == "string" and not issecret(text) and text == LOCK_TIP then
+    if line and not IsForbidden(line) and type(line.GetText) == "function" then
+      local okText, text = pcall(line.GetText, line)
+      if okText and type(text) == "string" and not issecret(text) and text == LOCK_TIP then
         return true
       end
     end
@@ -561,7 +581,7 @@ local function TooltipHasLockLine(tip)
 end
 
 local function AddLockTip(tip, id)
-  if not tip or not L:IsLocked(id) or TooltipHasLockLine(tip) then return false end
+  if IsForbidden(tip) or not L:IsLocked(id) or TooltipHasLockLine(tip) then return false end
   tip:AddLine(LOCK_TIP, 0.91, 0.77, 0.36, true)
   return true
 end
@@ -638,13 +658,12 @@ InstallHooks = function()
       if AddLockTip(tip, ItemID(bag, slot)) and tip.Show then
         tip:Show()
       end
-      if not (tip and tip.GetOwner) then return end
-      local owner = tip:GetOwner()
-      if not owner or (owner.IsForbidden and owner:IsForbidden()) then return end
+      if not (tip and type(tip.GetOwner) == "function") or IsForbidden(tip) then return end
+      local okOwner, owner = pcall(tip.GetOwner, tip)
+      if not okOwner or IsForbidden(owner) then return end
       if marked[owner] == nil and not IsBlizzardButton(owner) and not seenBagOwners[owner] then
-        local parent = owner.GetParent and owner:GetParent()
-        if parent and not (parent.IsForbidden and parent:IsForbidden())
-          and not IsBlizzardBagFrame(parent)
+        local parent = SafeParent(owner)
+        if parent and not IsBlizzardBagFrame(parent)
           and type(parent.GetID) == "function" and type(owner.GetID) == "function"
           and SafeCallID(parent, "GetID") == bag and SafeCallID(owner, "GetID") == slot then
           confirmedBagParents[parent] = true
@@ -664,7 +683,8 @@ end
 
 local function FrameName(fr)
   if not fr then return "nil" end
-  if fr.IsForbidden and fr:IsForbidden() then return "<forbidden>" end
+  if IsForbidden(fr) then return "<forbidden>" end
+  if type(fr.GetName) ~= "function" then return "<unnamed>" end
   local ok, name = pcall(fr.GetName, fr)
   if ok and type(name) == "string" and not issecret(name) and name ~= "" then return name end
   return "<unnamed>"
@@ -675,7 +695,7 @@ function L:Debug()
   for b, isBliz in pairs(marked) do
     total = total + 1
     if isBliz then blizCount = blizCount + 1 else addonCount = addonCount + 1 end
-    if b.rangeForeverLock and not (b.IsForbidden and b:IsForbidden()) and SafeShown(b.rangeForeverLock) then
+    if not IsForbidden(b) and b.rangeForeverLock and SafeShown(b.rangeForeverLock) then
       shownLocks = shownLocks + 1
     end
   end
@@ -725,8 +745,8 @@ function L:Debug()
     end
   end
   ns.Print("  rawFocus=" .. FrameName(rawFocus) .. " btn=" .. FrameName(btn) .. " tipItem=" .. tipText)
-  if type(btn) == "table" and not (btn.IsForbidden and btn:IsForbidden()) then
-    local p = btn.GetParent and btn:GetParent()
+  if not IsForbidden(btn) then
+    local p = SafeParent(btn)
     local isBliz = marked[btn] or IsBlizzardButton(btn)
     local bag, slot = BagSlot(btn, isBliz)
     local itemID = bag and ItemID(bag, slot) or nil
@@ -756,8 +776,8 @@ function L:Debug()
       tostring(self:IsLocked(itemID)),
       tostring(marked[btn]),
       tostring(SafeShown(ov)),
-      tostring(ov and ov.GetFrameLevel and ov:GetFrameLevel() or nil),
-      tostring(btn.GetFrameLevel and btn:GetFrameLevel() or nil)
+      tostring(SafeCallID(ov, "GetFrameLevel")),
+      tostring(SafeCallID(btn, "GetFrameLevel"))
     ))
   end
 end

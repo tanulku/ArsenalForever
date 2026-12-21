@@ -27,17 +27,29 @@ local WANT = {
   SoftTargetIconGameObject = "1",
   SoftTargetIconInteract = "0",
 }
-local COLORS = {
-  quest = { 1.00, 0.84, 0.15 },   -- gold
-  herb = { 0.40, 1.00, 0.42 },    -- green
-  ore = { 1.00, 0.60, 0.18 },     -- orange
-  chest = { 0.45, 0.78, 1.00 },   -- blue
+-- Mouseover mark styles matching the 3 crystal colors:
+-- Blue: usable; Red: skill too low; Black: profession not learned.
+-- glow.tga is white RGB with an 8-bit radial alpha mask, so BLEND renders a smooth black halo
+-- while star4 stays ADD (subtle obsidian-silver glint) so it never draws a square box.
+local HOVER_STYLES = {
+  blue = {
+    ring = { 0.28, 0.68, 1.00 }, ringAlpha = 0.95, ringBlend = "ADD",
+    star = { 0.50, 0.85, 1.00 }, starAlpha = 1.00,
+    alpha = 0.50,
+  },
+  red = {
+    ring = { 0.98, 0.22, 0.20 }, ringAlpha = 0.95, ringBlend = "ADD",
+    star = { 1.00, 0.34, 0.30 }, starAlpha = 1.00,
+    alpha = 0.50,
+  },
+  black = {
+    ring = { 0.04, 0.04, 0.06 }, ringAlpha = 0.95, ringBlend = "BLEND",
+    star = { 0.42, 0.45, 0.52 }, starAlpha = 0.50,
+    alpha = 0.80,
+  },
 }
 -- Chests have no cursor of their own: known by a word in their name.
 local CHEST_WORDS = { "chest", "box", "crate", "strongbox", "coffer", "footlocker", "cache", "trunk", "lockbox" }
--- An object you can't use yet (your skill is too low): soft red, the mouseover star orange.
-local LOW_RED = { 0.95, 0.36, 0.30 }
-local LOW_ORANGE = { 1.00, 0.62, 0.26 }
 local GLOW = "Interface\\AddOns\\ArsenalForever\\Media\\glow"
 local STAR = "Interface\\Cooldown\\star4"
 local SIZE = 110
@@ -693,6 +705,7 @@ end
 function W:Repaint()
   wipe(trainedCache)
   if glow and glow.crystal and glow:IsShown() and not fadeStart then Paint() end
+  if W.RefreshHover then W.RefreshHover() end
 end
 
 -- The map ping: by the game's name for it, its number, or its file.
@@ -826,13 +839,22 @@ end
 
 ---------------------------------------------------------------------------
 -- Mouseover: a useful object under your mouse, however far, gets a mark at the cursor: a soft ring
--- in its colour with a slowly turning star. The game tells what the mouse is over through the world
--- cursor tooltip (WORLD_CURSOR_TOOLTIP_UPDATE); a herb or ore vein shows "Herbalism" / "Mining" there,
--- in red when your skill is too low.
+-- with a slowly turning star matching the crystal colors (blue: usable; red: skill too low or locked;
+-- black: profession not learned). The game tells what the mouse is over through the world cursor
+-- tooltip (WORLD_CURSOR_TOOLTIP_UPDATE); a herb or ore vein shows "Herbalism" / "Mining" there, in
+-- red when your skill is too low.
 ---------------------------------------------------------------------------
 local hover
 local hoverName
 local hoverCheck = 0
+
+local function IsRedColor(c)
+  return c
+    and type(c.r) == "number" and not issecret(c.r)
+    and type(c.g) == "number" and not issecret(c.g)
+    and type(c.b) == "number" and not issecret(c.b)
+    and c.r > 0.9 and c.g < 0.35 and c.b < 0.35
+end
 
 -- The kind of object a world cursor tooltip shows, whether you can't use it yet, and its name.
 function W.HoverKind(lines)
@@ -845,13 +867,23 @@ function W.HoverKind(lines)
       local lower = text:lower()
       local k = lower:find("herbalism", 1, true) and "herb" or lower:find("mining", 1, true) and "ore"
       if k then
-        local c = lines[i].leftColor
-        local red = c and type(c.r) == "number" and c.r > 0.9 and c.g < 0.35 and c.b < 0.35
+        local red = IsRedColor(lines[i].leftColor)
         return k, red and true or false, name
       end
     end
   end
   local kind = W.Kind(name)
+  if kind == "chest" then
+    for i = 2, #lines do
+      local text = lines[i].leftText
+      if type(text) == "string" and not issecret(text) and IsRedColor(lines[i].leftColor) then
+        local lower = text:lower()
+        if lower:find("locked", 1, true) or lower:find("requires", 1, true) then
+          return kind, true, name
+        end
+      end
+    end
+  end
   return kind, false, name
 end
 
@@ -867,7 +899,6 @@ end
 -- Is the mouse over the object the crystal is on? Several objects can share a name (every Scarlet Dart
 -- Tuber), so the name alone can't tell: the cursor must also be on the crystal's spot on screen.
 local OVER_LIT = 80   -- px (UI scale); how close to the lit object the cursor counts as on it
-local HOVER_ALPHA = 0.5   -- the mouseover mark stays see-through
 local function OverLit(name)
   if not (glow and glow:IsShown() and name and UnitName(UNIT) == name) then return false end
   local ok, x, y = pcall(glow.GetCenter, glow)
@@ -891,7 +922,7 @@ local function BuildHover()
   hover = CreateFrame("Frame", "ArsenalForeverWorldHover", UIParent)
   hover:SetSize(64, 64)
   hover:SetFrameStrata("HIGH")
-  hover:SetAlpha(HOVER_ALPHA)
+  hover:SetAlpha(HOVER_STYLES.blue.alpha)
   hover.ring = Layer(hover, GLOW, "ARTWORK", 0, 64, 64)
   hover.ring:SetPoint("CENTER")
   hover.star = Layer(hover, STAR, "OVERLAY", 0, 46, 46)
@@ -923,6 +954,12 @@ end
 
 W.HideHover = HideHover
 
+local function HoverStyle(hoverKind, hoverBlocked)
+  if not Trained(hoverKind) then return HOVER_STYLES.black end
+  if hoverBlocked then return HOVER_STYLES.red end
+  return HOVER_STYLES.blue
+end
+
 function W:Hover()
   if not (ns.db and ns.db.world) or InCombatLockdown() then return HideHover() end
   local lines = WorldCursorLines()
@@ -931,12 +968,21 @@ function W:Hover()
   -- Nothing useful, or the mouse is on the object the crystal is already on.
   if not hoverKind or OverLit(name) then return HideHover() end
   if not hover then BuildHover() end
-  local c = hoverBlocked and LOW_RED or COLORS[hoverKind]
-  Tint(hover.ring, c, 0.9)
-  Tint(hover.star, hoverBlocked and LOW_ORANGE or c)
+  local style = HoverStyle(hoverKind, hoverBlocked)
+  hover:SetAlpha(style.alpha)
+  hover.ring:SetBlendMode(style.ringBlend)
+  Tint(hover.ring, style.ring, style.ringAlpha)
+  Tint(hover.star, style.star, style.starAlpha)
   hoverName, hoverCheck = name, 0
   hover:Show()
   if not hover.spin:IsPlaying() then hover.spin:Play() end
+end
+
+function W.RefreshHover()
+  if hover and hover:IsShown() then
+    hoverName = nil
+    W:Hover()
+  end
 end
 
 ---------------------------------------------------------------------------
@@ -1041,7 +1087,8 @@ function W:Debug()
   local lines = WorldCursorLines()
   if lines then
     local hk, hb, hn = W.HoverKind(lines)
-    print("  mouse over: " .. Show(hn) .. ", kind: " .. Show(hk) .. (hb and " (can't use yet)" or "")
+    print("  mouse over: " .. Show(hn) .. ", kind: " .. Show(hk)
+      .. ((hk and not Trained(hk)) and " (not trained)" or hb and " (can't use yet)" or "")
       .. ", marked: " .. Show(hover and hover:IsShown()))
   end
   local isObject = UnitIsGameObject and UnitIsGameObject(UNIT)

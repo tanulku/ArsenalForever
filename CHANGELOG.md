@@ -1,3 +1,17 @@
+# Arsenal Forever — 1.1.0 (2026-12-21)
+
+### Added
+- **Night Watchman's Torch Helper (`Torch.lua`):** Optional relight prompt in the **Items** tab that only appears when you carry the Night Watchman's Torch in your bags (0% CPU otherwise). Surfaces a Shift+draggable rounded-corner icon with a soft translucent black rim and drop shadow (`Media/torch-mask.tga`, `Media/map-shadow.tga`) out of combat whenever the torch goes out after combat, water, or expiration, with optional keybind (or `/click ArsenalForeverTorchBtn`), optional *Night & indoors only* filter, **Preview**, and **Reset**, and hides automatically in combat.
+
+### Fixed
+- **Item Lock (`ItemLock.lua`):** Fixed a Lua error (`calling 'IsVisible' on bad self — Attempt to access forbidden object`) when scanning UI frames for custom bag-addon buttons across restricted Blizzard aura frames, and hardened frame and tooltip inspection helpers with `pcall` guards.
+
+### Changed
+- **World Crystal (`World.lua`):** Distant mouseover cursor marks now match the crystal colors — blue when usable, red when your skill is too low (or a chest is locked), and black when the gathering profession isn't learned.
+- **World Tab Layout (`Options.lua`):** Tightened vertical spacing around **Herb & Mineral Tracking** and **Mount Trinket Swap** so **Standalone World Map** sits higher with cleaner bottom padding.
+
+---
+
 # Arsenal Forever — 1.0.0 (2026-12-20)
 
 ## Initial Release Feature List

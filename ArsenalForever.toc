@@ -27,6 +27,7 @@ Restock.lua
 MountSwap.lua
 World.lua
 WorldMap.lua
+Torch.lua
 TrackSwap.lua
 Hunter.lua
 
