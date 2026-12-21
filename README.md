@@ -1,6 +1,6 @@
 # Arsenal Forever
 
-**Version:** `1.1.0` (Release)  
+**Version:** `1.2.0` (Release)  
 **Target Client:** World of Warcraft Forever (`Interface: 16001`)  
 **Author:** tanulku  
 **License:** MIT (see [LICENSE](LICENSE))  
@@ -41,7 +41,7 @@ Arsenal Forever brings range combat utilities, world gathering helpers, and worl
 - **Night Watchman's Torch Helper (`Torch.lua`)**: Conditional relight prompt in **Items** that stays hidden at 0% CPU unless the Night Watchman's Torch is in your bags. Displays a Shift+draggable rounded-corner icon with a soft translucent black rim and drop shadow out of combat whenever the torch goes out after combat, water, or expiration — hiding automatically in combat — with optional keybind (or `/click ArsenalForeverTorchBtn`), optional *Night & indoors only* filter, **Preview**, and **Reset**.
 
 ### Nemesis — World-PvP Rivalry Ledger & PvP Settings
-- **Rivalry Ledger & Hate Meter**: Tracks enemy players who kill you in open-world PvP, calculates hate scores (`0–100`) and ranks (`Stranger` → `Blood Nemesis`), logs encounter history, and supports pinning, muting, notes, manual adjustments, forgiving, and Armory links.
+- **Rivalry Ledger & Hate Meter**: Tracks enemy players who kill you in open-world PvP, calculates hate scores (`0–100`) and ranks (`Stranger` → `Blood Nemesis`), logs encounter history, and supports pinning, muting, notes, manual adjustments, forgiving, and Armory links. The enemy list features clickable **Name**, **Class**, **Level**, and **Hate** column headers synced with the **Sort** dropdown (first click ascending, second click descending, with a crimson direction arrow and subtle hover underline) while keeping rows clean with rank names only.
 - **Top-Right `Ledger | Settings` Switch**: Switch between the two-pane Ledger and Nemesis settings right inside the **Nemesis** tab.
 - **Secret-Safe Death Attribution & Revenge**: Never registers restricted `COMBAT_LOG_EVENT_UNFILTERED` or calls protected `C_DeathRecap` APIs. Uses client-visible target/nameplate evidence with confidence labels and an interactive *"Who killed you?"* prompt when ambiguous; tracks revenge kills via `PARTY_KILL`.
 - **Proximity Alerts & Nameplate Markers**: Announces known rivals when the game creates a nameplate or you target them (never guesses distance to hidden enemies) and places a rank marker above their nameplate.
@@ -117,7 +117,7 @@ Arsenal Forever is free and open source. If you enjoy using it and would like to
 
 ## Release Information & CurseForge Packaging
 
-- **Channel:** Release (`v1.1.0`)
+- **Channel:** Release (`v1.2.0`)
 - **SavedVariables:** `ArsenalForeverDB` (account-wide, including `ArsenalForeverDB.nemesis`), `ArsenalForeverCharDB` (per character: ready-icon slots, mount trinkets, item locks).
 - **Packaging:** Configured via `.pkgmeta` (`package-as: ArsenalForever`, `manual-changelog: CHANGELOG.md`, ignoring `.github`) and `.github/workflows/release.yml` (`BigWigsMods/packager@v2` triggered on `v*` git tags).
 - **Known Forever `16001` API Limits:** Because WoW Forever ships Midnight-era secret-value rules (`issecretvalue`), `COMBAT_LOG_EVENT_UNFILTERED` and `C_DeathRecap` are never used; enemy identity/target/range reads degrade cleanly when the client hides values in restricted contexts.
@@ -127,6 +127,9 @@ Arsenal Forever is free and open source. If you enjoy using it and would like to
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for full release notes.
+
+### `1.2.0` (2026-12-21) — Nemesis Enemy List Headers & Synced Sorting
+- **Nemesis:** Added clickable **Name**, **Class**, **Level**, and **Hate** column headers above the enemy list (keeping rows showing rank names only, not the numeric hate score) synced with the **Sort** dropdown, widened the **Level** column (`26 → 34 px`), added **Class** and **Level** sort options with ascending/descending click toggling, a crisp crimson direction arrow, refined ink/underline hover states, removed the live enemy count from the **Nemesis** tab label (totals remain in the footer bar), added an auto-hiding proportional scrollbar to **Encounter History**, and polished the **Enemy List** scrollbar.
 
 ### `1.1.0` (2026-12-21) — Night Watchman's Torch Helper & Gathering Polish
 - **Items:** Added **Night Watchman's Torch Helper** (`Torch.lua`), conditional on carrying the torch in your bags (0% CPU otherwise), with a Shift+draggable rounded-corner icon, soft translucent black rim & drop shadow, optional keybind (or `/click ArsenalForeverTorchBtn`), optional *Night & indoors only* filter, **Preview**, and **Reset**.

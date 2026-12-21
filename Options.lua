@@ -35,7 +35,7 @@ local TAB_DEFS = {
   { label = "Combat", w = 124 },
   { label = "World", w = 114 },
   { label = "Items", w = 114 },
-  { label = "Nemesis", w = 136 },
+  { label = "Nemesis", w = 124 },
 }
 
 local TAB_KEYS = {
@@ -59,18 +59,9 @@ if HAS_HUNTER then
   TAB_KEYS.pet = #TAB_DEFS
 end
 
-local frame, selectTab, setNemView, nemTabBtn
+local frame, selectTab, setNemView
 local currentTab = 1
 local nemView = "ledger"
-
-local function RefreshNemesisTab()
-  if not nemTabBtn then return end
-  local count = 0
-  if ns.Nemesis and ns.Nemesis.char and ns.Nemesis.Ledger then
-    count = ns.Nemesis.Ledger:Totals().enemies or 0
-  end
-  nemTabBtn:SetText(count > 0 and string.format("Nemesis (%d)", count) or "Nemesis")
-end
 
 ---------------------------------------------------------------------------
 -- Cached parchment atlas lookup
@@ -1891,12 +1882,10 @@ local function Build()
     end
     tabs[i] = b
   end
-  nemTabBtn = tabs[4]
 
   if ns.Nemesis then
     ns.Nemesis:Listen("LEDGER_CHANGED", function()
       if frame and frame:IsShown() then
-        RefreshNemesisTab()
         RefreshNemesisFooter()
       end
     end)
@@ -1909,7 +1898,6 @@ local function Build()
     unlock:SetText(ns:IsUnlocked() and "Lock indicator" or "Unlock to move")
     for _, c in ipairs(frame.controls) do c:Refresh() end
     SyncNemesisAlpha()
-    RefreshNemesisTab()
     RefreshNemesisFooter()
     setNemView(nemView)
     selectTab(currentTab)

@@ -152,23 +152,83 @@ function UI.EnemyDetails(parent)
 
   local scroll = CreateFrame("ScrollFrame", nil, section)
   scroll:SetPoint("TOPLEFT", 12, -28)
-  scroll:SetPoint("BOTTOMRIGHT", -12, 6)
+  scroll:SetPoint("BOTTOMRIGHT", -18, 6)
   local child = CreateFrame("Frame", nil, scroll)
-  child:SetSize(310, 10)
+  child:SetSize(326, 10)
   scroll:SetScrollChild(child)
   d.history = UI.Text(child, 11, "LIGHT_TEXT")
   d.history:SetPoint("TOPLEFT")
-  d.history:SetWidth(310)
+  d.history:SetWidth(326)
   d.history:SetSpacing(2)
-  scroll:EnableMouseWheel(true)
-  scroll:SetScript("OnMouseWheel", function(self, delta)
-    local max = math.max(0, child:GetHeight() - self:GetHeight())
-    self:SetVerticalScroll(ns.Clamp(self:GetVerticalScroll() - delta * 20, 0, max))
+
+  local slider = CreateFrame("Slider", nil, section)
+  slider:SetPoint("TOPRIGHT", -6, -28)
+  slider:SetPoint("BOTTOMRIGHT", -6, 6)
+  slider:SetWidth(8)
+  slider:SetOrientation("VERTICAL")
+  slider:SetThumbTexture("Interface\\Buttons\\WHITE8x8")
+  local thumb = slider:GetThumbTexture()
+  thumb:SetSize(6, 24)
+  UI.SetColor(thumb, "RULE_DARK", 0.65)
+  local track = slider:CreateTexture(nil, "BACKGROUND")
+  track:SetAllPoints()
+  track:SetColorTexture(0, 0, 0, 0.35)
+  slider:SetValueStep(1)
+  slider:SetMinMaxValues(0, 0)
+  slider:SetValue(0)
+  slider:Hide()
+  slider:SetScript("OnEnter", function() UI.SetColor(thumb, "ACCENT", 0.95) end)
+  slider:SetScript("OnLeave", function() UI.SetColor(thumb, "RULE_DARK", 0.65) end)
+  slider:SetScript("OnValueChanged", function(_, v)
+    scroll:SetVerticalScroll(math.floor(v + 0.5))
   end)
-  d.scroll, d.scrollChild = scroll, child
+
+  local function HistoryMaxScroll()
+    local viewH = scroll:GetHeight() or 0
+    if viewH <= 0 then return 0 end
+    return math.max(0, math.ceil((child:GetHeight() or 0) - viewH))
+  end
+
+  local function ScrollHistoryBy(delta)
+    local max = HistoryMaxScroll()
+    if max <= 0 then return end
+    slider:SetValue(ns.Clamp((scroll:GetVerticalScroll() or 0) - delta * 24, 0, max))
+  end
+
+  scroll:EnableMouseWheel(true)
+  scroll:SetScript("OnMouseWheel", function(_, delta) ScrollHistoryBy(delta) end)
+  slider:EnableMouseWheel(true)
+  slider:SetScript("OnMouseWheel", function(_, delta) ScrollHistoryBy(delta) end)
+  d.scroll, d.scrollChild, d.historySlider = scroll, child, slider
+
+  function d:UpdateHistoryScroll(resetTop)
+    local viewW = math.floor((scroll:GetWidth() or 0) + 0.5)
+    if viewW > 40 then
+      child:SetWidth(viewW)
+      self.history:SetWidth(viewW)
+    end
+    local contentH = math.max(10, math.ceil((self.history:GetStringHeight() or 0) + 6))
+    child:SetHeight(contentH)
+    local viewH = scroll:GetHeight() or 0
+    local max = (viewH > 0) and math.max(0, math.ceil(contentH - viewH)) or 0
+    slider:SetMinMaxValues(0, max)
+    slider:SetShown(max > 0)
+    if max > 0 then
+      local trackH = slider:GetHeight()
+      if not trackH or trackH <= 0 then trackH = viewH end
+      thumb:SetHeight(ns.Clamp(math.floor(trackH * (viewH / contentH) + 0.5), 20, trackH))
+    end
+    local cur = resetTop and 0 or ns.Clamp(scroll:GetVerticalScroll() or 0, 0, max)
+    slider:SetValue(cur)
+    scroll:SetVerticalScroll(cur)
+  end
+
+  scroll:SetScript("OnSizeChanged", function() d:UpdateHistoryScroll(false) end)
+  section:SetScript("OnShow", function() d:UpdateHistoryScroll(false) end)
 
   function d:SetRecord(rec)
     local newKey = rec and rec.key or nil
+    local prevKey = self.key
     if newKey ~= self.notesKey and self.notes:HasFocus() then
       self.notes:ClearFocus() -- saves to the previous record via OnEditFocusLost
     end
@@ -212,7 +272,7 @@ function UI.EnemyDetails(parent)
       lines[i] = "- " .. ns.History:Describe(e)
     end
     self.history:SetText(#lines > 0 and table.concat(lines, "\n") or L["No encounters yet."])
-    self.scrollChild:SetHeight(math.max(10, self.history:GetStringHeight() + 4))
+    self:UpdateHistoryScroll(newKey ~= prevKey)
   end
 
   d:SetRecord(nil)

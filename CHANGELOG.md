@@ -1,3 +1,13 @@
+# Arsenal Forever — 1.2.0 (2026-12-21)
+
+### Changed
+- **Nemesis Enemy List (`Nemesis/UI/EnemyList.lua`, `Nemesis/UI/MainFrame.lua`):** Added clickable **Name**, **Class**, **Level**, and **Hate** column headers in a subtle tinted header bar with a bottom divider above the enemy list so the enemy's character level is never mistaken for the hate score. List rows continue to show rank names only (`ARCHENEMY`, `ENEMY`, etc.), with the **Level** column widened (`26 → 34 px`) and shared column constants keeping headers and rows aligned pixel-for-pixel.
+- **Synced Sorting (`Nemesis/UI/MainFrame.lua`):** Added **Class** (alphabetical, unknown classes last) and **Level** (unknown levels last) to the **Sort** dropdown alongside **Name**, **Hate**, **Most recent**, **Deaths**, **Revenge kills**, and **Last seen**. Clicking any column header sorts ascending on the first click (`A–Z` / `low to high`) and toggles to descending on the next click (`Z–A` / `high to low`), updates the **Sort** dropdown, and shows a crimson label, underline, and crisp direction arrow (no column is highlighted for non-column sort modes). Header hover uses subtle ink darkening and a thin bottom rule instead of a boxy highlight fill.
+- **Nemesis Tab Label (`Options.lua`):** Removed the enemy count suffix from the **Nemesis** tab (now always displays `Nemesis`, since totals already live in the footer bar).
+- **Encounter History & Enemy List Scrollbars (`Nemesis/UI/EnemyDetails.lua`, `Nemesis/UI/EnemyList.lua`):** Added an auto-hiding antique-gold scrollbar to **Encounter History** (proportional thumb, hover highlight, wheel + drag support, dynamic width/height syncing on resize/show, and scroll reset when switching enemies) and polished the **Enemy List** scrollbar (starts hidden, proportional thumb, hover brightening, wheel scrolling over the track, and resize-safe range updates).
+
+---
+
 # Arsenal Forever — 1.1.0 (2026-12-21)
 
 ### Added
