@@ -1022,17 +1022,17 @@ local function Build()
   execLock:SetPoint("TOPLEFT", execHeight, "BOTTOMLEFT", -4, -6)
 
   -------------------------------------------------------------------------
-  -- Tab 2: World (World crystal + Mount trinket swap)
+  -- Tab 2: World (World crystal + Tracking + Mount swap + Map + Aggro Glow)
   -------------------------------------------------------------------------
   local worldPage = NewPage()
 
-  h = Heading(worldPage, "Objects near you", 18, -14, 682)
+  h = Heading(worldPage, "Objects near you", 18, -10, 682)
   local worldOn = Track(Check(worldPage, "Crystal on herbs, ore, chests and quest objects near me", "world",
     "A floating crystal over the object: faint from a distance, bright once you're close enough to use it."))
-  worldOn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -10)
+  worldOn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -6)
   local worldSound = Track(Check(worldPage, "Play a sound when an object lights up", "worldSound",
     "A short ping each time the crystal lands on an object near you."))
-  worldSound:SetPoint("TOPLEFT", worldOn, "BOTTOMLEFT", 0, -8)
+  worldSound:SetPoint("TOPLEFT", worldOn, "BOTTOMLEFT", 0, -4)
   local pingAgain = Track(PingStepper(worldPage))
   pingAgain:SetPoint("LEFT", worldSound, "LEFT", 310, 0)
   worldSound:HookScript("OnClick", function(self)
@@ -1040,19 +1040,19 @@ local function Build()
     pingAgain:Refresh()
   end)
   local worldNote = Text(worldPage, 11, C.INK_MUTED)
-  worldNote:SetPoint("TOPLEFT", worldSound, "BOTTOMLEFT", 2, -10)
+  worldNote:SetPoint("TOPLEFT", worldSound, "BOTTOMLEFT", 2, -5)
   worldNote:SetWidth(672)
-  worldNote:SetSpacing(3)
-  worldNote:SetText("A floating crystal hangs over a herb, an ore vein, a chest or an object for an unfinished quest objective. Blue: you can use it. Red: your skill is too low. Black: profession not learned. Hidden in combat.\nIt marks the object your Interact key would use, in front of you (about 15 yards). Your nameplate settings are restored when you turn this off or log out.")
+  worldNote:SetSpacing(2)
+  worldNote:SetText("Blue: usable. Red: skill too low or locked. Black: profession not learned. Hidden in combat.\nMarks the object your Interact key would use (~15 yd ahead); restores nameplate settings when turned off.")
 
-  h = Heading(worldPage, "Herb & Mineral Tracking", 18, -166, 682)
+  h = Heading(worldPage, "Herb & Mineral Tracking", 18, -130, 682)
   local trackOn = Track(Check(worldPage, "Auto-swap Find Herbs & Find Minerals", "trackSwap",
     "Automatically alternates Find Herbs and Find Minerals out of combat when both are learned. Pauses during combat, casting, looting, or when another tracking ability (such as Track Humanoids) is active. Uses 0% CPU when disabled or when either profession is missing."))
-  trackOn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
+  trackOn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -6)
   local trackStep = Track(TrackIntervalStepper(worldPage))
   trackStep:SetPoint("LEFT", trackOn, "LEFT", 340, 0)
   local trackStatus = Text(worldPage, 11, C.INK_MUTED)
-  trackStatus:SetPoint("TOPLEFT", trackOn, "BOTTOMLEFT", 2, -6)
+  trackStatus:SetPoint("TOPLEFT", trackOn, "BOTTOMLEFT", 2, -4)
   trackStatus:SetWidth(672)
   trackStatus:SetSpacing(2)
   function trackStatus:Refresh()
@@ -1065,10 +1065,10 @@ local function Build()
     trackStatus:Refresh()
   end)
 
-  h = Heading(worldPage, "Mount Trinket Swap", 18, -250, 682)
+  h = Heading(worldPage, "Mount Trinket Swap", 18, -208, 682)
   local mountSwap = Track(Check(worldPage, "Swap trinkets when mounted", "mountSwap",
     "Puts on the trinkets below when you mount, and puts your own trinkets back when you dismount."))
-  mountSwap:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
+  mountSwap:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -6)
   local mountTarget = Track(Check(worldPage, "Swap back when I target an enemy", "mountSwapTarget",
     "While mounted, targeting an enemy puts your own trinkets back on before the fight. The game doesn't allow trinket swaps in combat."))
   mountTarget:SetPoint("LEFT", mountSwap, "LEFT", 340, 0)
@@ -1076,17 +1076,17 @@ local function Build()
   mountNote:SetPoint("TOPLEFT", mountSwap, "BOTTOMLEFT", 2, -4)
   mountNote:SetWidth(670)
   mountNote:SetSpacing(2)
-  mountNote:SetText("Drag a trinket (such as Carrot on a Stick) onto a slot below. Swaps blocked by combat, casting, or looting happen the moment they end. Equipping an on-use trinket starts a 30 second cooldown on it. Right-click a slot to clear it.")
+  mountNote:SetText("Drag trinkets below; blocked swaps run right after combat, casting, or looting. Right-click to clear.")
   local upper = Track(TrinketSlot(worldPage, 13, "Upper trinket slot"))
-  upper:SetPoint("TOPLEFT", mountNote, "BOTTOMLEFT", 6, -12)
+  upper:SetPoint("TOPLEFT", mountNote, "BOTTOMLEFT", 6, -10)
   local lower = Track(TrinketSlot(worldPage, 14, "Lower trinket slot"))
   lower:SetPoint("LEFT", upper, "LEFT", 340, 0)
 
-  h = Heading(worldPage, "Standalone World Map", 18, -400, 682)
+  h = Heading(worldPage, "Standalone World Map", 18, -348, 682)
   local mapToggleBtn = Button(worldPage, "Open Map", 96, function()
     if ns.WorldMap then ns.WorldMap:Toggle() end
   end)
-  mapToggleBtn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
+  mapToggleBtn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -6)
   function mapToggleBtn:Refresh()
     local open = ns.WorldMap and ns.WorldMap:IsOpen()
     self:SetText(open and "Close Map" or "Open Map")
@@ -1155,9 +1155,9 @@ local function Build()
   AttachTooltip(mapReset, "Reset standalone World Map size (480 px), opacity (100%), and position.")
 
   local mapNote = Text(worldPage, 11, C.INK_MUTED)
-  mapNote:SetPoint("TOPLEFT", mapToggleBtn, "BOTTOMLEFT", 2, -6)
+  mapNote:SetPoint("TOPLEFT", mapToggleBtn, "BOTTOMLEFT", 2, -4)
   mapNote:SetWidth(676)
-  mapNote:SetText("Separate floating window (/af map) — leaves Blizzard's M map untouched. Drag to move, drag corner grip to resize, Right-click map to zoom out.")
+  mapNote:SetText("Leaves Blizzard's M map untouched (/af map). Drag to move, corner grip to resize, Right-click to zoom out.")
 
   if ns.WorldMap then
     ns.WorldMap.OnStateChanged = function()
@@ -1168,6 +1168,97 @@ local function Build()
       end
     end
   end
+
+  -- Aggro Proximity Glow (Aggro.lua)
+  h = Heading(worldPage, "Aggro Proximity Glow", 18, -428, 682)
+  local aggroOn = Track(Check(worldPage, "Aggro warning", "aggroGlow",
+    "Out-of-combat warning when approaching a hostile NPC's estimated aggro radius (amber approaching, pulsing red inside). Checks your target and visible enemy nameplates; hides immediately in combat. 0% CPU when off."))
+  aggroOn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
+
+  local aggroStyles = (ns.Aggro and ns.Aggro.STYLES) or { { key = "vignette", label = "Vignette" } }
+  local aggroStyle = CreateFrame("Frame", nil, worldPage)
+  aggroStyle:SetSize(204, 24)
+  aggroStyle:SetPoint("LEFT", aggroOn, "LEFT", 132, 0)
+  aggroStyle:EnableMouse(true)
+  local aggroStyleLbl = Text(aggroStyle, 12, C.INK)
+  aggroStyleLbl:SetPoint("LEFT")
+  aggroStyleLbl:SetText("Style")
+  local aggroStyleNext = Button(aggroStyle, ">", 24)
+  aggroStyleNext:SetPoint("RIGHT")
+  local aggroStyleVal = Text(aggroStyle, 12, C.INK, false, "CENTER")
+  aggroStyleVal:SetWidth(108)
+  aggroStyleVal:SetPoint("RIGHT", aggroStyleNext, "LEFT", -4, 0)
+  local aggroStylePrev = Button(aggroStyle, "<", 24)
+  aggroStylePrev:SetPoint("RIGHT", aggroStyleVal, "LEFT", -4, 0)
+  local function AggroStyleIndex()
+    local cur = ns.db and ns.db.aggroStyle or "vignette"
+    for i, s in ipairs(aggroStyles) do
+      if s.key == cur then return i end
+    end
+    return 1
+  end
+  function aggroStyle:Refresh()
+    aggroStyleVal:SetText(aggroStyles[AggroStyleIndex()].label)
+  end
+  Track(aggroStyle)
+
+  local aggroAlpha = CreateFrame("Frame", nil, worldPage)
+  aggroAlpha:SetSize(158, 24)
+  aggroAlpha:SetPoint("LEFT", aggroStyle, "RIGHT", 20, 0)
+  aggroAlpha:EnableMouse(true)
+  local aggroAlphaLbl = Text(aggroAlpha, 12, C.INK)
+  aggroAlphaLbl:SetPoint("LEFT")
+  aggroAlphaLbl:SetText("Opacity")
+  local aggroAlphaPlus = Button(aggroAlpha, "+", 24)
+  aggroAlphaPlus:SetPoint("RIGHT")
+  local aggroAlphaVal = Text(aggroAlpha, 12, C.INK, false, "CENTER")
+  aggroAlphaVal:SetWidth(40)
+  aggroAlphaVal:SetPoint("RIGHT", aggroAlphaPlus, "LEFT", -4, 0)
+  local aggroAlphaMinus = Button(aggroAlpha, "-", 24)
+  aggroAlphaMinus:SetPoint("RIGHT", aggroAlphaVal, "LEFT", -4, 0)
+  function aggroAlpha:Refresh()
+    local pct = math.floor(((ns.db and tonumber(ns.db.aggroOpacity)) or 0.70) * 100 + 0.5)
+    aggroAlphaVal:SetText(pct .. "%")
+  end
+  local function BumpAggroAlpha(d)
+    local cur = (ns.db and tonumber(ns.db.aggroOpacity)) or 0.70
+    local v = math.floor(math.max(0.20, math.min(1.00, cur + d)) * 10 + 0.5) / 10
+    Set("aggroOpacity", v)
+    aggroAlpha:Refresh()
+  end
+  aggroAlphaMinus:SetScript("OnClick", function() BumpAggroAlpha(-0.10) end)
+  aggroAlphaPlus:SetScript("OnClick", function() BumpAggroAlpha(0.10) end)
+  AttachTooltip(aggroAlpha, "Maximum opacity for the aggro warning glow or proximity bar (20%–100%, in 10% steps). Updates live during Test.")
+  Track(aggroAlpha)
+
+  local testAggro = Button(worldPage, "Test", 68, function()
+    if ns.Aggro then ns.Aggro:Test() end
+  end)
+  testAggro:SetPoint("LEFT", aggroAlpha, "RIGHT", 20, 0)
+  AttachTooltip(testAggro, "Preview the currently selected aggro warning style for 6 seconds. Works even while disabled.")
+
+  local resetAggro = Button(worldPage, "Reset", 62, function()
+    if ns.Aggro then ns.Aggro:ResetPosition() end
+  end)
+  resetAggro:SetPoint("LEFT", testAggro, "RIGHT", 8, 0)
+  function resetAggro:Refresh()
+    local k = aggroStyles[AggroStyleIndex()].key
+    local usesBar = (k == "bar" or k == "both" or k == "framebar")
+    self:SetEnabled(usesBar)
+    self:SetAlpha(usesBar and 1 or 0.45)
+  end
+  AttachTooltip(resetAggro, "Reset the Proximity Bar back to its default screen position. You can also Shift+Drag the bar or use /af unlock.")
+  Track(resetAggro)
+
+  local function StepAggroStyle(d)
+    local i = (AggroStyleIndex() - 1 + d) % #aggroStyles + 1
+    Set("aggroStyle", aggroStyles[i].key)
+    aggroStyle:Refresh()
+    resetAggro:Refresh()
+  end
+  aggroStylePrev:SetScript("OnClick", function() StepAggroStyle(-1) end)
+  aggroStyleNext:SetScript("OnClick", function() StepAggroStyle(1) end)
+  AttachTooltip(aggroStyle, "Choose how the out-of-combat aggro warning appears: Vignette, Soft Frame, Proximity Bar, Vignette + Bar, or Soft Frame + Bar. Updates live during Test.")
 
   -------------------------------------------------------------------------
   -- Tab 3: Items (Fast loot + Item lock + Vendor restock + conditional Torch)
@@ -1230,7 +1321,7 @@ local function Build()
   restockNote:SetPoint("TOPLEFT", restockOn, "BOTTOMLEFT", 2, -8)
   restockNote:SetWidth(676)
   restockNote:SetSpacing(2)
-  restockNote:SetText("Opens a confirmation popup at vendors listing each item, quantity, and price before buying. Detects specialty bags (Reagent Bags, Quivers, Ammo Pouches, and profession bags), auto-fills matching specialty bags to capacity without downgrading equipped tiers, and routes purchases into them. Hold Shift when opening a vendor to skip.")
+  restockNote:SetText("Opens a confirmation popup at vendors listing each item, quantity, and price before buying. Detects specialty bags (Reagent Bags, Quivers, Ammo Pouches, and profession bags), buys the best usable Arrows or Bullets this vendor sells (for your equipped Bow, Crossbow, or Gun), tops up only the free space so better ammo you already carry is kept, and routes purchases into matching specialty bags. Hold Shift when opening a vendor to skip.")
 
   restockStatus = Text(itemsPage, 11, C.INK)
   restockStatus:SetPoint("TOPLEFT", restockNote, "BOTTOMLEFT", 0, -10)

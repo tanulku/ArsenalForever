@@ -1,6 +1,6 @@
 # Arsenal Forever
 
-**Version:** `1.2.0` (Release)  
+**Version:** `1.3.0` (Release)  
 **Target Client:** World of Warcraft Forever (`Interface: 16001`)  
 **Author:** tanulku  
 **License:** MIT (see [LICENSE](LICENSE))  
@@ -26,13 +26,14 @@ Arsenal Forever brings range combat utilities, world gathering helpers, and worl
 - **Enemy Immunity Tracker**: Optional `56 × 56` icon with reverse cooldown swipe and countdown (`10 → 0`, green under 2 s) when a hostile target pops *Divine Shield*, *Divine Protection*, *Ice Block*, *Banish*, *Flask of Petrification*, *Blessing of Protection*, *Limited Invulnerability Potion*, *Grounding Totem*, *Reflectors*, *Free/Living Action Potion*, *Evasion*, *Deterrence*, *Shield Wall*, or *Retaliation* (plus secret-safe `BIG_DEFENSIVE` + `GetAuraDuration` fallback in BGs). Includes a cycling **Test** button.
 - **Low-Health Execute Marker**: Pulsing **Red Skull** overlay above low-HP hostile enemy nameplates (multi-enemy, event-only, secret-safe `C_CurveUtil.CreateCurve()` + `UnitHealthPercent()` piped to `SetAlpha()`, readable fallback). Independent **Players** & **NPCs** checkboxes (both off = disabled, 0% CPU), **HP** threshold (`5%–50%`), live **Height** offset (`−60` to `+100 px`, calibrated `0` baseline), and **Test** preview.
 
-### World — Gathering, Quest Crystal & Mount Swap
+### World — Gathering, Quest Crystal, Mount Swap & Aggro Glow
 - **Floating World Crystal**: Marks herbs, ore veins, chests, containers, and unfinished quest objective objects in front of you — and distant mouseover cursor marks match the same crystal colors (blue: usable, red: skill too low or locked chest, black: profession not learned).
 - **Optional Sound Ping**: Configurable cooldown before the same object can ping again.
 - **Compound & Quest Tooltip Matching**: Pre-tokenized quest objectives and `QuestObjective` tooltip scanning catch pickable quest items cleanly without frame-by-frame churn.
 - **Mount Trinket Swap**: Automatically swaps selected trinkets on mount and restores your previous trinkets on dismount or when targeting an enemy while mounted. Defers swaps safely during combat, casting, channeling, or looting.
 - **Herb & Mineral Tracking**: Optional automatic switcher (`2–10 s`, default `3 s`) that alternates *Find Herbs* and *Find Minerals* out of combat when both are known (0% CPU when off or missing either skill). Auto-pauses in combat, casting/looting, dead, or while another tracking spell (like *Track Humanoids*) is active. Includes a safe `/click ArsenalForeverTrackBtn` macro fallback if the client requires a keypress.
 - **Standalone World Map Window (`WorldMap.lua`)**: Clean borderless floating map card (`/af map` or **Open Map** under **World**) with smooth rounded corners, a soft 3D drop shadow, and a fade-on-hover header (left-aligned title, player-arrow & back-arrow controls, `-`/`+` opacity, close), completely isolated from Blizzard's `M` map and `Shift+M` battlefield map — drag to move, drag the bottom-right corner grip or use **Width** (`260–960 px`) to resize cleanly, adjust **Opacity** (`30%–100%`, header `-`/`+` or settings stepper), renders discovered exploration overlays, live Battleground objectives (Alliance/Horde ownership, contested & destroyed bunkers/towers/graveyards/nodes with capture countdown tooltips across Alterac Valley, Arathi Basin, and more), BG flags and vehicles/carts, your corpse marker, open-world coordinates, and a rotating player arrow with circular class-colored party/raid dots (`Media/dot.tga`), plus parent-map zoom (Right-click / back arrow) and return-to-zone. Zero CPU while closed.
+- **Aggro Proximity Glow (`Aggro.lua`)**: Optional out-of-combat warning when you approach a hostile NPC's estimated aggro radius: amber when close, pulsing red once inside. Watches your target and visible enemy nameplates (turn on enemy nameplates with `V` for best coverage), skips players, pets and mobs already in combat, and hides instantly in combat. Choose **Vignette**, **Soft Frame**, **Proximity Bar** (movable triangle meter that lights up green → yellow → red as you close in, with mob name and `distance / radius` yards above it), **Vignette + Bar**, or **Soft Frame + Bar**, with **Opacity** (`20%–100%`), a 6-second **Test**, and bar **Reset**. 0% CPU when off.
 
 ### Items — Fast Loot, Item Lock, Vendor Restock & Torch Helper
 - **Fast Loot**: Loots everything from a corpse the moment it opens (hold Shift to view the loot window normally). Only listens to `LOOT_READY` while enabled.
@@ -127,6 +128,10 @@ Arsenal Forever is free and open source. If you enjoy using it and would like to
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for full release notes.
+
+### `1.3.0` (2026-12-23) — Aggro Proximity Glow
+- **World:** Added **Aggro Proximity Glow** (`Aggro.lua`): an out-of-combat amber/red warning as you near a hostile NPC's aggro radius, with **Vignette**, **Soft Frame**, **Proximity Bar**, **Vignette + Bar**, and **Soft Frame + Bar** styles, **Opacity**, **Test**, and a movable bar.
+- **Items:** Vendor Restock now buys the best ammo the current vendor sells even if you carry a higher tier from elsewhere, topping up only the remaining space.
 
 ### `1.2.0` (2026-12-21) — Nemesis Enemy List Headers & Synced Sorting
 - **Nemesis:** Added clickable **Name**, **Class**, **Level**, and **Hate** column headers above the enemy list (keeping rows showing rank names only, not the numeric hate score) synced with the **Sort** dropdown, widened the **Level** column (`26 → 34 px`), added **Class** and **Level** sort options with ascending/descending click toggling, a crisp crimson direction arrow, refined ink/underline hover states, removed the live enemy count from the **Nemesis** tab label (totals remain in the footer bar), added an auto-hiding proportional scrollbar to **Encounter History**, and polished the **Enemy List** scrollbar.

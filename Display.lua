@@ -488,3 +488,11 @@ function D:Refresh()
     Draw(1)
   end
 end
+
+-- Read-only target distance getter used by Aggro.lua when estimating pull proximity.
+function D:GetTargetDistance()
+  if not frame or not frame:IsShown() or noData then return nil, false end
+  local d = shown or goal
+  if type(d) ~= "number" then return nil, false end
+  return d, plus and true or false
+end

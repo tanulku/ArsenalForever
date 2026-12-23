@@ -42,12 +42,15 @@ ns.DEFAULTS = {
   execNPCs = false,       -- show execute marker on low-HP hostile NPCs (both off = disabled)
   execOffsetY = 0,        -- px vertical offset from calibrated default (-6 px base) (-60 to +100, step 2)
   execLockNameplates = false, -- force enemy nameplates ON and block V / Ctrl+V toggle shortcuts while checked (Execute.lua)
+  aggroGlow = false,          -- out-of-combat screen-edge vignette warning when near hostile mob aggro radius (Aggro.lua)
+  aggroOpacity = 0.70,        -- max opacity for aggro screen-edge glow / proximity bar (0.20-1.00, step 0.10)
+  aggroStyle = "vignette",    -- "vignette", "frame", "bar", "both", or "framebar" (Aggro.lua)
   fastLoot = false,       -- take everything from a corpse at once (Loot.lua)
   mountSwap = true,       -- wear the mount trinkets picked in the Extra tab while mounted (MountSwap.lua)
   mountSwapTarget = true, -- put your own trinkets back when you target an enemy while mounted
   itemLock = true,        -- Alt+Right-click locks bag items against selling and destroying (ItemLock.lua)
   restockEnabled = false, -- show vendor confirmation popup to restock supplies (Restock.lua)
-  restockBestAmmo = true, -- auto-pick highest usable Arrows/Bullets matching equipped ranged weapon
+  restockBestAmmo = true, -- buy the best usable Arrows/Bullets this vendor sells for the equipped ranged weapon
   restockAmmoTarget = 1600, -- target count for Best Usable Ammo (200-4800, step 200)
   world = true,           -- a crystal on a useful object near you (World.lua)
   worldSound = false,     -- a ping when the crystal lands on an object
@@ -129,6 +132,7 @@ function ns:SetUnlocked(on)
   end
   ns.CastBar:SetUnlocked(on)
   if ns.Immunity then ns.Immunity:SetUnlocked(on) end
+  if ns.Aggro then ns.Aggro:SetUnlocked(on) end
   Print(on and "indicator unlocked: drag it, then /af lock (or Shift+Left-click the minimap button)."
     or "indicator locked.")
 end
@@ -142,6 +146,7 @@ function ns:ResetPosition()
   ApplyPosition()
   ns.CastBar:ResetPosition()
   if ns.Immunity then ns.Immunity:ResetPosition() end
+  if ns.Aggro then ns.Aggro:ResetPosition() end
   Print("indicator back above your character, cast bar under it.")
 end
 
@@ -153,6 +158,7 @@ function ns:ApplySettings()
   ns.KillingBlow:ApplySettings()
   if ns.Immunity then ns.Immunity:ApplySettings() end
   if ns.Execute then ns.Execute:ApplySettings() end
+  if ns.Aggro then ns.Aggro:ApplySettings() end
   ns.Minimap:Init()
   ns.MountSwap:Update()
   ns.ItemLock:Refresh()
@@ -349,6 +355,8 @@ SlashCmdList.ARSENALFOREVER = function(msg)
     if ns.Immunity then ns.Immunity:Debug() end
   elseif msg == "executedebug" then
     if ns.Execute then ns.Execute:Debug() end
+  elseif msg == "aggrodebug" then
+    if ns.Aggro then ns.Aggro:Debug() end
   elseif msg == "worlddebug" then
     ns.World:Debug()
   elseif msg == "map" or msg == "worldmap" then
@@ -376,7 +384,7 @@ SlashCmdList.ARSENALFOREVER = function(msg)
   else
     Print("range tools, world helpers, and PvP Nemesis ledger.")
     print("  /af - settings   /af map - toggle standalone World Map   /af nemesis - open Nemesis Ledger   /af unlock / lock / reset - move indicator")
-    print("  /af list - every range check for your target   /af kbdebug - killing blow trace   /af immunedebug - immunity tracker info   /af executedebug - execute marker info   /af worlddebug - world crystal trace   /af mapdebug - world map info   /af trackdebug - tracking switcher info   /af restockdebug - vendor restock info   /af lockdebug - item lock info   /af hunterdebug - Hunter pet info")
+    print("  /af list - every range check for your target   /af kbdebug - killing blow trace   /af immunedebug - immunity tracker info   /af executedebug - execute marker info   /af aggrodebug - aggro glow info   /af worlddebug - world crystal trace   /af mapdebug - world map info   /af trackdebug - tracking switcher info   /af restockdebug - vendor restock info   /af lockdebug - item lock info   /af hunterdebug - Hunter pet info")
     print("  /nemesis (or /nf) - Nemesis commands (add, target, nearby, list, settings, debug)")
   end
 end

@@ -21,6 +21,7 @@ CastBar.lua
 KillingBlow.lua
 Immunity.lua
 Execute.lua
+Aggro.lua
 Loot.lua
 ItemLock.lua
 Restock.lua

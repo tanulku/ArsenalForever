@@ -789,40 +789,35 @@ local function BuildPlan(collectDebug)
     end
 
     if best then
-      local skipDowngrade = false
-      local eqAmmoID = GetInventoryItemID and GetInventoryItemID("player", INVSLOT_AMMO or 0)
-      if CleanNum(eqAmmoID) and eqAmmoID ~= best.id then
-        local eqClass, eqSub, _, eqMin, eqIlvl, eqQual = R.ItemMeta(eqAmmoID)
-        if eqClass == 6 and eqSub == wantedSub and math.max(R.ItemCount(eqAmmoID), bagCounts[eqAmmoID] or 0) > 0 then
-          if eqMin == nil or eqIlvl == nil then
-            needsRetry = true
-            if C_Item and C_Item.RequestLoadItemDataByID then
-              pcall(C_Item.RequestLoadItemDataByID, eqAmmoID)
-            end
-          else
-            local bIlvl, bQual, bMin = best.itemLevel or 0, best.quality or 1, best.minLevel or 0
-            eqQual = eqQual or 1
-            if eqIlvl > bIlvl
-              or (eqIlvl == bIlvl and eqQual > bQual)
-              or (eqIlvl == bIlvl and eqQual == bQual and eqMin > bMin) then
-              skipDowngrade = true
-              if dbg then
-                dbg[#dbg + 1] = string.format("Best %s skipped: vendor %s (ilvl %d, req %d) is lower tier than equipped %s (ilvl %d, req %d).",
-                  ammoLabel, best.name, bIlvl, bMin, R.ItemName(eqAmmoID), eqIlvl, eqMin)
-              end
-            end
-          end
+      -- Always buy the best supply THIS vendor offers, even if you already carry
+      -- (or have equipped) a higher tier from elsewhere. Other projectiles of the
+      -- same type you're holding count toward the fill target, so better arrows
+      -- are never crowded out; we just top up the remaining space.
+      local stackCap = math.max(1, best.maxStack or 200)
+      local fullTarget
+      if bagState.ammoBags and bagState.ammoBags[wantedSub] then
+        fullTarget = bagState.ammoBags[wantedSub].totalSlots * stackCap
+      else
+        fullTarget = 8 * stackCap
+      end
+      local otherHave = 0
+      for id, n in pairs(bagCounts or {}) do
+        if id ~= best.id and n and n > 0 then
+          local cls, sub = R.ItemMeta(id)
+          if cls == 6 and sub == wantedSub then otherHave = otherHave + n end
         end
       end
-
-      if not skipDowngrade then
-        local stackCap = math.max(1, best.maxStack or 200)
-        local target
-        if bagState.ammoBags and bagState.ammoBags[wantedSub] then
-          target = bagState.ammoBags[wantedSub].totalSlots * stackCap
-        else
-          target = 8 * stackCap
-        end
+      local eqAmmoID = GetInventoryItemID and GetInventoryItemID("player", INVSLOT_AMMO or 0)
+      if CleanNum(eqAmmoID) and eqAmmoID ~= best.id and not (bagCounts and bagCounts[eqAmmoID]) then
+        local cls, sub = R.ItemMeta(eqAmmoID)
+        if cls == 6 and sub == wantedSub then otherHave = otherHave + R.ItemCount(eqAmmoID) end
+      end
+      local target = math.max(0, fullTarget - otherHave)
+      if dbg then
+        dbg[#dbg + 1] = string.format("Best from vendor: %s (ilvl %d, req %d). Fill target %d - other %s held %d = %d.",
+          best.name, best.itemLevel or 0, best.minLevel or 0, fullTarget, ammoLabel, otherHave, target)
+      end
+      if target > 0 then
         candidates[#candidates + 1] = {
           itemID = best.id,
           target = target,
