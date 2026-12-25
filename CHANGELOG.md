@@ -1,13 +1,15 @@
-# Arsenal Forever — 1.3.0 (2026-12-23)
+# Arsenal Forever — 1.3.0 (2026-12-24)
 
 ### Added
 - **Aggro Proximity Glow (`Aggro.lua`):** Optional out-of-combat warning in the **World** tab when you walk toward a hostile NPC's estimated aggro radius (`20 yd` ± level difference, clamped `5–45 yd`, reduced while stealthed). Turns amber when you get close and pulses red once you're inside the radius. Checks your current target (using the smooth yard estimate from the range counter when available) and visible hostile nameplates, ignores players, pets, neutral/unfriendly NPCs and mobs already in combat, and hides the moment you enter combat, die, or take a flight path. Five styles: **Vignette** (native screen-edge glow), **Soft Frame** (4-edge gradient), **Proximity Bar** (movable triangle meter, thin on the left and tall on the right, that lights up green → yellow → red as you approach, with mob name and `distance / radius` yards above it), **Vignette + Bar**, and **Soft Frame + Bar**. Includes **Opacity** (`20%–100%`), a 6-second **Test** preview, and **Reset** for the bar (Shift+Drag or `/af unlock` to move it). Off by default; 0% CPU when off.
 
 ### Fixed
 - **Vendor Restock (`Restock.lua`):** Best-usable ammo now buys the best Arrows (Bow/Crossbow) or Bullets (Gun) the *current vendor* sells, even when you already carry or have equipped a higher tier from elsewhere (previously it skipped the purchase entirely). Other projectiles of the same type you hold count toward the fill target, so better ammo is never crowded out.
+- **Nemesis Nameplate Markers (`Nemesis/UI/Nameplates.lua`):** Fixed a secret-number arithmetic Lua error on `GetStringWidth()` during nameplate refreshes on WoW Forever (`16001`) by measuring rank labels off the nameplate on a cached `UIParent` FontString, guarding nameplate strata, frame level, and visibility reads against secret values, and adding forbidden-plate and `pcall` guards to `RefreshActive`, `Unmark`, and `HideAll`.
 
 ### Changed
 - **World Tab Layout (`Options.lua`):** Tightened spacing and shortened the World Crystal and Mount Trinket Swap notes to make room for the new **Aggro Proximity Glow** row.
+- **Addon & Minimap Icon (`Media/icon.tga`, `Media/minimap.tga`):** Refreshed the Arsenal Forever emblem artwork.
 
 ---
 

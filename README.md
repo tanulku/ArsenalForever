@@ -118,7 +118,7 @@ Arsenal Forever is free and open source. If you enjoy using it and would like to
 
 ## Release Information & CurseForge Packaging
 
-- **Channel:** Release (`v1.2.0`)
+- **Channel:** Release (`v1.3.0`)
 - **SavedVariables:** `ArsenalForeverDB` (account-wide, including `ArsenalForeverDB.nemesis`), `ArsenalForeverCharDB` (per character: ready-icon slots, mount trinkets, item locks).
 - **Packaging:** Configured via `.pkgmeta` (`package-as: ArsenalForever`, `manual-changelog: CHANGELOG.md`, ignoring `.github`) and `.github/workflows/release.yml` (`BigWigsMods/packager@v2` triggered on `v*` git tags).
 - **Known Forever `16001` API Limits:** Because WoW Forever ships Midnight-era secret-value rules (`issecretvalue`), `COMBAT_LOG_EVENT_UNFILTERED` and `C_DeathRecap` are never used; enemy identity/target/range reads degrade cleanly when the client hides values in restricted contexts.
@@ -129,9 +129,11 @@ Arsenal Forever is free and open source. If you enjoy using it and would like to
 
 See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 
-### `1.3.0` (2026-12-23) — Aggro Proximity Glow
+### `1.3.0` (2026-12-24) — Aggro Proximity Glow
 - **World:** Added **Aggro Proximity Glow** (`Aggro.lua`): an out-of-combat amber/red warning as you near a hostile NPC's aggro radius, with **Vignette**, **Soft Frame**, **Proximity Bar**, **Vignette + Bar**, and **Soft Frame + Bar** styles, **Opacity**, **Test**, and a movable bar.
 - **Items:** Vendor Restock now buys the best ammo the current vendor sells even if you carry a higher tier from elsewhere, topping up only the remaining space.
+- **Nemesis:** Fixed a secret-number arithmetic Lua error during nameplate rank marker refreshes (`Nemesis/UI/Nameplates.lua`) by measuring label widths off-plate and adding secret-value and forbidden-plate guards.
+- **Art:** Refreshed the addon and minimap emblem artwork (`Media/icon.tga`, `Media/minimap.tga`).
 
 ### `1.2.0` (2026-12-21) — Nemesis Enemy List Headers & Synced Sorting
 - **Nemesis:** Added clickable **Name**, **Class**, **Level**, and **Hate** column headers above the enemy list (keeping rows showing rank names only, not the numeric hate score) synced with the **Sort** dropdown, widened the **Level** column (`26 → 34 px`), added **Class** and **Level** sort options with ascending/descending click toggling, a crisp crimson direction arrow, refined ink/underline hover states, removed the live enemy count from the **Nemesis** tab label (totals remain in the footer bar), added an auto-hiding proportional scrollbar to **Encounter History**, and polished the **Enemy List** scrollbar.
