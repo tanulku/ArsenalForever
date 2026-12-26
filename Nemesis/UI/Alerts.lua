@@ -213,7 +213,7 @@ function Alerts:Test()
   self:Spotted({
     key = "test", name = horde and "Valerian" or "Grimjaw",
     race = horde and "Human" or "Orc", class = horde and "PALADIN" or "WARRIOR",
-    hateScore = 91, rank = "NEMESIS", deathsTo = 5, revengeKills = 2,
+    hateScore = 90, rank = "NEMESIS", deathsTo = 5, revengeKills = 2,
   })
 end
 

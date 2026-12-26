@@ -1,3 +1,10 @@
+# Arsenal Forever — 1.3.1 (2026-12-25)
+
+### Fixed
+- **Nemesis Test Alert (`Nemesis/UI/Alerts.lua`):** Changed the hardcoded test alert banner `hateScore` from `91` to `90` so it aligns with the 5-point Hate Meter increment.
+
+---
+
 # Arsenal Forever — 1.3.0 (2026-12-24)
 
 ### Added

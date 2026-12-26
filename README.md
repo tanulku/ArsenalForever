@@ -1,6 +1,6 @@
 # Arsenal Forever
 
-**Version:** `1.3.0` (Release)  
+**Version:** `1.3.1` (Release)  
 **Target Client:** World of Warcraft Forever (`Interface: 16001`)  
 **Author:** tanulku  
 **License:** MIT (see [LICENSE](LICENSE))  
@@ -118,7 +118,7 @@ Arsenal Forever is free and open source. If you enjoy using it and would like to
 
 ## Release Information & CurseForge Packaging
 
-- **Channel:** Release (`v1.3.0`)
+- **Channel:** Release (`v1.3.1`)
 - **SavedVariables:** `ArsenalForeverDB` (account-wide, including `ArsenalForeverDB.nemesis`), `ArsenalForeverCharDB` (per character: ready-icon slots, mount trinkets, item locks).
 - **Packaging:** Configured via `.pkgmeta` (`package-as: ArsenalForever`, `manual-changelog: CHANGELOG.md`, ignoring `.github`) and `.github/workflows/release.yml` (`BigWigsMods/packager@v2` triggered on `v*` git tags).
 - **Known Forever `16001` API Limits:** Because WoW Forever ships Midnight-era secret-value rules (`issecretvalue`), `COMBAT_LOG_EVENT_UNFILTERED` and `C_DeathRecap` are never used; enemy identity/target/range reads degrade cleanly when the client hides values in restricted contexts.
@@ -128,6 +128,9 @@ Arsenal Forever is free and open source. If you enjoy using it and would like to
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for full release notes.
+
+### `1.3.1` (2026-12-25) — Nemesis Test Alert Fix
+- **Nemesis:** Changed the hardcoded test alert banner `hateScore` (`Nemesis/UI/Alerts.lua`) from `91` to `90` to align with the 5-point Hate Meter increment.
 
 ### `1.3.0` (2026-12-24) — Aggro Proximity Glow
 - **World:** Added **Aggro Proximity Glow** (`Aggro.lua`): an out-of-combat amber/red warning as you near a hostile NPC's aggro radius, with **Vignette**, **Soft Frame**, **Proximity Bar**, **Vignette + Bar**, and **Soft Frame + Bar** styles, **Opacity**, **Test**, and a movable bar.
