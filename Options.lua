@@ -2433,7 +2433,6 @@ local function Build()
         frame.subtitle:SetTextColor(C.LIGHT_TEXT[1], C.LIGHT_TEXT[2], C.LIGHT_TEXT[3])
       end
     end
-    mapsPage:SetAlpha(ns.mapsActive and 0.65 or 1)
     unlock:SetText(ns:IsUnlocked() and "Lock indicator" or "Unlock to move")
     for _, c in ipairs(frame.controls) do c:Refresh() end
     SyncNemesisAlpha()
