@@ -34,9 +34,7 @@ function ns:On(event, fn)
   if not eventHandlers[event] then
     eventHandlers[event] = {}
     if enabled then
-      if not RegisterGameEvent(event) then
-        eventHandlers[event] = {}
-      end
+      RegisterGameEvent(event)
     end
   end
   table.insert(eventHandlers[event], fn)
@@ -83,7 +81,6 @@ end
 
 function ns:Login()
   ns.DB:InitCharacter()
-  if ns.Theme then ns.Theme:Resolve() end
   ns:Fire("LOGIN")
   ns:SetEnabled(root.db and root.db.nemesisEnabled ~= false)
 end

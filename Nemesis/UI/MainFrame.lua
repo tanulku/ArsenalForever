@@ -189,7 +189,7 @@ function Main:Mount(parent)
       state.sortDir = (state.sortDir == "ASC") and "DESC" or "ASC"
     else
       state.sort = sortKey
-      state.sortDir = "ASC"
+      state.sortDir = DefaultSortDir(sortKey)
     end
     Main:Refresh()
   end

@@ -1,4 +1,4 @@
--- ArsenalForever - Fast loot (Extra tab): takes everything from a corpse the moment it opens.
+-- ArsenalForever - Fast loot (Items tab): takes everything from a corpse the moment it opens.
 -- Hold the auto loot key (Shift by default) to see the loot window instead.
 
 local ADDON, ns = ...

@@ -58,10 +58,6 @@ function ns.Trim(s)
   return (s and s:gsub("^%s+", ""):gsub("%s+$", "")) or ""
 end
 
-function ns.Plural(n, word)
-  return n .. " " .. word .. (n == 1 and "" or "s")
-end
-
 -- "12 minutes ago", "3 days ago"
 function ns.Ago(ts)
   if not ts or ts == 0 then return ns.L["never"] end

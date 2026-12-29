@@ -268,10 +268,10 @@ local function InCloseRange(radius, state, hi)
   return false
 end
 
--- Can the spell be used on the target right now? state is the counter's colour band and lo/hi
--- are the measured yard bounds, so melee and point-blank AoE abilities work on every class.
+-- Can the spell be used on the target right now? state is the counter's colour band and hi is
+-- the measured upper yard bound, so melee and point-blank AoE abilities work on every class.
 -- Cheapest checks first: the cooldown lookup comes last, as the game hands back a new table for it.
-local function Usable(id, ready, state, hostile, lo, hi)
+local function Usable(id, ready, state, hostile, hi)
   local f = Facts(id)
   if not f then return false end
   local harmful, maxRange = f.harmful, f.maxRange
@@ -305,10 +305,10 @@ local function Usable(id, ready, state, hostile, lo, hi)
 end
 
 -- The spell ID to show: the first slot you can use on the target right now.
-function P:Pick(ready, state, hostile, lo, hi)
+function P:Pick(ready, state, hostile, hi)
   local slots = Slots()
   for i = 1, self.MAX do
     local id = self:SpellID(slots[i])
-    if id and Usable(id, ready, state, hostile, lo, hi) then return id end
+    if id and Usable(id, ready, state, hostile, hi) then return id end
   end
 end

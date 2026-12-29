@@ -1,6 +1,6 @@
 -- ArsenalForever - Out-of-Combat Aggro Proximity Warning
 -- Standalone, modular warning overlay for WoW Forever (Interface: 16001).
--- Supports four selectable styles:
+-- Supports five selectable styles:
 --   "vignette" - Blizzard's native LowHealth screen-edge glow (amber near, pulsing red inside)
 --   "frame"    - Clean 4-edge gradient fade
 --   "bar"      - Movable segmented triangle meter (5 blocks light up green -> yellow -> red)
@@ -521,7 +521,7 @@ softRight:SetPoint("BOTTOMRIGHT", 0, SOFT_EDGE_H)
 local CORNER_TEX = MEDIA .. "aggro-corner.tga"
 local function MakeCornerTex(point, l, r, t, b)
   local c = softFrame:CreateTexture(nil, "BACKGROUND")
-  c:SetTexture(CORNER_TEX)
+  c:SetTexture(CORNER_TEX, "CLAMP", "CLAMP", "TRILINEAR")
   c:SetBlendMode("ADD")
   c:SetTexCoord(l, r, t, b)
   c:SetPoint(point)
@@ -535,15 +535,15 @@ local softCorners = {
   MakeCornerTex("BOTTOMRIGHT", 1, 0, 1, 0),
 }
 
-local SOFT_COLORS = {
+local SOFT_COLORS = CreateColor and {
   amber = { solid = CreateColor(1.0, 0.65, 0.08, 1), clear = CreateColor(1.0, 0.65, 0.08, 0) },
   red   = { solid = CreateColor(1.0, 0.14, 0.10, 1), clear = CreateColor(1.0, 0.14, 0.10, 0) },
-}
+} or nil
 local lastSoftMode
 
 local function PaintSoftFrame(mode)
   if mode == lastSoftMode then return end
-  local pal = SOFT_COLORS[mode]
+  local pal = SOFT_COLORS and SOFT_COLORS[mode]
   if not pal then return end
   lastSoftMode = mode
   pcall(softTop.SetGradient, softTop, "VERTICAL", pal.clear, pal.solid)
@@ -557,7 +557,7 @@ local function PaintSoftFrame(mode)
 end
 
 ---------------------------------------------------------------------------
--- Renderer 3: Movable CastBar-style Proximity Bar
+-- Renderer 3: Movable segmented wedge Proximity Bar
 ---------------------------------------------------------------------------
 local barHolder = CreateFrame("Frame", "ArsenalForeverAggroBar", UIParent)
 barHolder:SetSize(BAR_W + 2 * BAR_OUTLINE, BAR_TEXT_H + 2 + BAR_H_MAX + 2 * BAR_OUTLINE)
@@ -581,38 +581,36 @@ wedge:SetPoint("BOTTOMLEFT", barHolder, "BOTTOMLEFT", BAR_OUTLINE, BAR_OUTLINE)
 local segments = {}
 for s = 1, SEGMENTS do
   local r, g, b = RampColor((SEGMENTS > 1) and ((s - 1) / (SEGMENTS - 1)) or 1)
-  local seg = { r = r, g = g, b = b, cols = {} }
+  local seg = { r = r, g = g, b = b, face = nil }
   local x0 = (s - 1) * (SEG_W + SEG_GAP)
   local tex = string.format(SEG_TEX, s)
   local w, h = SEG_W + 2 * SEG_PAD, BAR_H_MAX + 2 * SEG_PAD
 
   local rim = wedge:CreateTexture(nil, "BACKGROUND")
-  rim:SetTexture(tex)
+  rim:SetTexture(tex, "CLAMP", "CLAMP", "TRILINEAR")
   rim:SetTexCoord(0, 1, 0.5, 1)
   rim:SetVertexColor(0, 0, 0, 0.45)
   rim:SetPoint("BOTTOMLEFT", wedge, "BOTTOMLEFT", x0 - SEG_PAD, -SEG_PAD)
   rim:SetSize(w, h)
 
   local face = wedge:CreateTexture(nil, "ARTWORK")
-  face:SetTexture(tex)
+  face:SetTexture(tex, "CLAMP", "CLAMP", "TRILINEAR")
   face:SetTexCoord(0, 1, 0, 0.5)
   face:SetPoint("BOTTOMLEFT", wedge, "BOTTOMLEFT", x0 - SEG_PAD, -SEG_PAD)
   face:SetSize(w, h)
   face:SetVertexColor(UNLIT[1], UNLIT[2], UNLIT[3], UNLIT[4])
 
-  seg.cols[1] = face
+  seg.face = face
   segments[s] = seg
 end
 
 local litCount = 0
 local function LightSegment(s, on)
   local seg = segments[s]
-  for _, col in ipairs(seg.cols) do
-    if on then
-      col:SetVertexColor(seg.r, seg.g, seg.b, 1)
-    else
-      col:SetVertexColor(UNLIT[1], UNLIT[2], UNLIT[3], UNLIT[4])
-    end
+  if on then
+    seg.face:SetVertexColor(seg.r, seg.g, seg.b, 1)
+  else
+    seg.face:SetVertexColor(UNLIT[1], UNLIT[2], UNLIT[3], UNLIT[4])
   end
 end
 

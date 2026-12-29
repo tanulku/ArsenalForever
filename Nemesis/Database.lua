@@ -78,7 +78,6 @@ function DB:RefreshFaction()
   local f = ns.Safe(UnitFactionGroup("player"))
   if f and f ~= ns.char.faction then
     ns.char.faction = f
-    ns:Fire("FACTION_CHANGED", f)
   end
 end
 

@@ -1,4 +1,4 @@
--- ArsenalForever - Item lock (Extra tab): Alt+Right-click a bag item to lock it. A locked item can't
+-- ArsenalForever - Item lock (Items tab): Alt+Right-click a bag item to lock it. A locked item can't
 -- be sold to a vendor or destroyed: at a vendor a right-click on it does nothing, anything that
 -- sells it anyway is bought back at once, and the delete popup for it closes and puts it back.
 

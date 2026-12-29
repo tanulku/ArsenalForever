@@ -4,7 +4,6 @@
 
 local ADDON, root = ...
 local ns = root.Nemesis
-local L = ns.L
 
 local Theme = {}
 ns.Theme = Theme
@@ -31,7 +30,6 @@ local PALETTE = {
     BUTTON_TEXT = RGB("F2DA8C"),
     RULE = RGB("7B1E1E"),
     RULE_DARK = RGB("C9A54A"),
-    WINDOW_BG = RGB("141212"),
     SECTION = RGB("210D0D"),
     BORDER = RGB("4A3020"),
     PARCHMENT = RGB("E6CF9C"),
@@ -48,10 +46,6 @@ local PALETTE = {
     HOSTILE = RGB("B52B2B"),
     HIGHLIGHT = RGB("A12525"),
   },
-  textures = {
-    EMBLEM = "Interface\\AddOns\\ArsenalForever\\Media\\minimap",
-  },
-  title = "NEMESIS LEDGER",
 }
 
 -- Native parchment atlases to try (verified at runtime with C_Texture.GetAtlasInfo).
@@ -62,15 +56,10 @@ local SHARED_TEXTURES = {
   WHITE = "Interface\\Buttons\\WHITE8x8",
   EDGE = "Interface\\Tooltips\\UI-Tooltip-Border",
   DIALOG_EDGE = "Interface\\DialogFrame\\UI-DialogBox-Border",
-  ROCK = "Interface\\FrameGeneral\\UI-Background-Rock",
   SKULL = "Interface\\AddOns\\ArsenalForever\\Media\\nemesis-helm",
   PIN = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_1",
   SWORDS = "Interface\\WorldStateFrame\\CombatSwords",
-  HELMET = "Interface\\AddOns\\ArsenalForever\\Media\\minimap",
 }
-
--- Retail metal window chrome, applied with NineSliceUtil when the client has it.
-local CHROME_LAYOUTS = { "ButtonFrameTemplateNoPortrait", "PortraitFrameTemplateMinimizable" }
 
 -- Rank colors are tuned to read on both parchment and the dark hate-bar trough.
 -- ENEMY borrows the hostile-faction accent from the active palette.
@@ -90,12 +79,6 @@ local SOUNDS = {
   REVENGE = { kit = "READY_CHECK", id = 8960 },
 }
 
-function Theme:Resolve() end
-
-function Theme:Palette()
-  return PALETTE
-end
-
 function Theme:GetColor(token)
   return PALETTE.colors[token] or { 1, 1, 1 }
 end
@@ -106,11 +89,7 @@ function Theme:GetRankColor(rankKey)
 end
 
 function Theme:GetTexture(key)
-  return PALETTE.textures[key] or SHARED_TEXTURES[key]
-end
-
-function Theme:GetTitle()
-  return L[PALETTE.title]
+  return SHARED_TEXTURES[key]
 end
 
 function Theme:GetSound(key)
@@ -255,66 +234,6 @@ function UI.Parchment(f, inset)
   return page
 end
 
--- Dark window body with retail metal chrome (or a dark dialog border when
--- the NineSlice layouts are unavailable). Sets f.inset = { top, side, bottom }
--- for content placement and returns the title FontString in the title bar.
-function UI.Window(f)
-  local bg = f:CreateTexture(nil, "BACKGROUND", nil, -8)
-  bg:SetPoint("TOPLEFT", 3, -3)
-  bg:SetPoint("BOTTOMRIGHT", -3, 3)
-  bg:SetColorTexture(1, 1, 1, 1)
-  UI.SetColor(bg, "WINDOW_BG", 0.97)
-  local rock = f:CreateTexture(nil, "BACKGROUND", nil, -7)
-  rock:SetAllPoints(bg)
-  rock:SetTexture(SHARED_TEXTURES.ROCK, "REPEAT", "REPEAT")
-  rock:SetHorizTile(true)
-  rock:SetVertTile(true)
-  rock:SetVertexColor(0.45, 0.42, 0.40, 0.6)
-
-  local applied = false
-  if NineSliceUtil and NineSliceUtil.ApplyLayoutByName then
-    local ok, border = pcall(CreateFrame, "Frame", nil, f, "NineSlicePanelTemplate")
-    if ok and border then
-      border:SetAllPoints()
-      border:SetFrameLevel(f:GetFrameLevel() + 20)
-      for _, layout in ipairs(CHROME_LAYOUTS) do
-        if pcall(NineSliceUtil.ApplyLayoutByName, border, layout) then
-          applied = true
-          break
-        end
-      end
-      if not applied then border:Hide() end
-    end
-  end
-
-  if applied then
-    f.inset = { top = 26, side = 8, bottom = 8 }
-  else
-    UI.Backdrop(f, "WINDOW_BG", 0, nil, 1, SHARED_TEXTURES.DIALOG_EDGE, 24)
-    f:SetBackdropBorderColor(0.6, 0.58, 0.55, 1)
-    f.inset = { top = 26, side = 10, bottom = 10 }
-  end
-  f.chrome = applied
-
-  -- Title lives on its own layer so the chrome border never covers it.
-  local titleLayer = CreateFrame("Frame", nil, f)
-  titleLayer:SetAllPoints()
-  titleLayer:SetFrameLevel(f:GetFrameLevel() + 25)
-  local title = UI.Text(titleLayer, 12, "LIGHT_TITLE", false, "CENTER")
-  title:SetPoint("TOP", 0, applied and -5 or -9)
-  title:SetPoint("LEFT", 40, 0)
-  title:SetPoint("RIGHT", -40, 0)
-  f.titleText = title
-  return title
-end
-
-function UI.WindowClose(f, onClick)
-  local b = UI.CloseButton(f, onClick)
-  b:SetFrameLevel(f:GetFrameLevel() + 30)
-  if f.chrome then b:SetPoint("TOPRIGHT", 1, 0) else b:SetPoint("TOPRIGHT", -4, -4) end
-  return b
-end
-
 -- Aged-parchment page with a thin dark frame (quest-log text area).
 function UI.Page(parent)
   local f = CreateFrame("Frame", nil, parent, "BackdropTemplate")
@@ -399,24 +318,6 @@ function UI.Button(parent, text, width, height, onClick)
   return b
 end
 
-function UI.CloseButton(parent, onClick)
-  local b = CreateFrame("Button", nil, parent, "UIPanelCloseButton")
-  b:SetScript("OnClick", onClick or function() parent:Hide() end)
-  return b
-end
-
-function UI.CheckBox(parent, label, get, set)
-  local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
-  cb:SetSize(24, 24)
-  cb.text = UI.Text(cb, 12, "INK")
-  cb.text:SetPoint("LEFT", cb, "RIGHT", 4, 0)
-  cb.text:SetText(label)
-  cb:SetScript("OnClick", function(self) set(self:GetChecked() and true or false) end)
-  function cb:Refresh() self:SetChecked(get() and true or false) end
-  cb:Refresh()
-  return cb
-end
-
 -- Native input box, with a parchment-styled fallback.
 function UI.EditBox(parent, width, height, maxLetters)
   local ok, e = pcall(CreateFrame, "EditBox", nil, parent, "InputBoxTemplate")
@@ -437,33 +338,6 @@ function UI.EditBox(parent, width, height, maxLetters)
   UI.SetColor(e, "INK")
   e:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   return e
-end
-
--- "<label>  [-] value [+]" numeric control.
-function UI.Stepper(parent, label, min, max, step, get, set, fmt)
-  local f = CreateFrame("Frame", nil, parent)
-  f:SetSize(260, 24)
-  f.label = UI.Text(f, 12, "INK")
-  f.label:SetPoint("LEFT")
-  f.label:SetText(label)
-  f.value = UI.Text(f, 12, "INK", false, "CENTER")
-  f.value:SetWidth(64)
-  local minus = UI.Button(f, "-", 24, 22)
-  local plus = UI.Button(f, "+", 24, 22)
-  plus:SetPoint("RIGHT")
-  f.value:SetPoint("RIGHT", plus, "LEFT", -10, 0)
-  minus:SetPoint("RIGHT", f.value, "LEFT", -10, 0)
-  function f:Refresh() self.value:SetText(string.format(fmt or "%s", get())) end
-  local function Bump(d)
-    local v = ns.Clamp(get() + d, min, max)
-    v = math.floor(v / step + 0.5) * step
-    set(v)
-    f:Refresh()
-  end
-  minus:SetScript("OnClick", function() Bump(-step) end)
-  plus:SetScript("OnClick", function() Bump(step) end)
-  f:Refresh()
-  return f
 end
 
 -- Choice control: the native retail dropdown (arrow + menu anchored below the
@@ -514,7 +388,7 @@ function UI.Divider(parent, token, alpha)
   return t
 end
 
--- Icon texture for a rank: skull for Nemesis+, crossed swords for Rival/Archenemy.
+-- Icon texture for a rank: war-helm for Nemesis+, crossed swords for Rival/Archenemy, raid star for pinned.
 function UI.SetRankIcon(tex, rankKey, pinned)
   local idx = ns.Rankings:Index(rankKey)
   if idx >= ns.Rankings:Index("NEMESIS") then

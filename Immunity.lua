@@ -329,6 +329,8 @@ local function MatchEntry(spellID, name, harmful)
   return nil
 end
 
+local timelessAuraScratch = {}
+
 local function ScanFilter(filter, harmful)
   local best, bestTex, bestName, bestStart, bestDur, bestEnd
   local bestSecretDef, bestSecretAura
@@ -375,7 +377,10 @@ local function ScanFilter(filter, harmful)
           bestStart = cExp - cDur
         elseif not bestSecretDef or def.prio < bestSecretDef.prio then
           bestSecretDef = def
-          bestSecretAura = { icon = tex, name = name }
+          timelessAuraScratch.icon = tex
+          timelessAuraScratch.name = name
+          timelessAuraScratch.auraInstanceID = nil
+          bestSecretAura = timelessAuraScratch
         end
       end
     end
@@ -419,7 +424,7 @@ end
 
 local function ShowSecretMatched(def, aura)
   local instID = aura and Readable(aura.auraInstanceID) and aura.auraInstanceID or nil
-  if isSecretMode and activeDef == def and instID ~= nil and activeAuraInstanceID == instID and holder:IsShown() then
+  if isSecretMode and activeDef == def and activeAuraInstanceID == instID and holder:IsShown() then
     return
   end
   isSecretMode = true
@@ -476,6 +481,17 @@ local function ShowSecretBigDefensive(aura)
   holder:Show()
 end
 
+local function ShowUnlockedPreview()
+  local p = PREVIEWS[1]
+  icon:SetTexture(SpellTex(p.id, p.icon))
+  tagText:SetText(p.tag)
+  nameText:SetText(p.name)
+  countText:SetTextColor(1, 1, 1, 1)
+  countText:SetText("10")
+  ApplyKindColor(p.kind)
+  holder:Show()
+end
+
 local function TargetHostile()
   if not UnitExists then return false end
   local okE, exists = pcall(UnitExists, "target")
@@ -524,7 +540,7 @@ local function Scan()
       sd1, sa1 = sd2, sa2
     end
   end
-  if d1 then
+  if d1 and (not sd1 or d1.prio <= sd1.prio) then
     ShowReadable(d1, t1, n1, s1, du1, e1)
     return
   end
@@ -555,13 +571,7 @@ OnUpdateCountdown = function()
   if rem <= 0 then
     ClearDisplay()
     if unlocked then
-      local p = PREVIEWS[1]
-      icon:SetTexture(SpellTex(p.id, p.icon))
-      tagText:SetText(p.tag)
-      nameText:SetText(p.name)
-      countText:SetText("10")
-      ApplyKindColor(p.kind)
-      holder:Show()
+      ShowUnlockedPreview()
     elseif active then
       Scan()
     end
@@ -638,14 +648,10 @@ function IM:SetUnlocked(on)
     holder:SetScale((ns.db and ns.db.scale) or 1)
     ApplyPosition()
     if not activeEnd then
-      local p = PREVIEWS[1]
-      icon:SetTexture(SpellTex(p.id, p.icon))
-      tagText:SetText(p.tag)
-      nameText:SetText(p.name)
-      countText:SetText("10")
-      ApplyKindColor(p.kind)
+      ShowUnlockedPreview()
+    else
+      holder:Show()
     end
-    holder:Show()
   else
     if not active then shiftFrame:UnregisterAllEvents() end
     if isPreview then

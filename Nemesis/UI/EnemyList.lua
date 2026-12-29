@@ -20,10 +20,10 @@ local COL_RANK_X = COL_LEVEL_X + COL_LEVEL_W + 6  -- 240
 local COL_RANK_RIGHT = -6
 
 local HEADERS = {
-  { key = "NAME",  label = L["Name"],  ascText = L["A-Z"],         descText = L["Z-A"],         left = 0,           width = COL_NAME_X + COL_NAME_W, textX = COL_NAME_X, justify = "LEFT" },
-  { key = "CLASS", label = L["Class"], ascText = L["A-Z"],         descText = L["Z-A"],         left = COL_CLASS_X, width = COL_CLASS_W,             textX = 0,          justify = "LEFT" },
-  { key = "LEVEL", label = L["Level"], ascText = L["low to high"], descText = L["high to low"], left = COL_LEVEL_X, width = COL_LEVEL_W,             textX = 0,          justify = "RIGHT" },
-  { key = "HATE",  label = L["Hate"],  ascText = L["low to high"], descText = L["high to low"], left = COL_RANK_X,  right = COL_RANK_RIGHT,          textX = 0,          justify = "RIGHT" },
+  { key = "NAME",  label = L["Name"],  ascText = L["A-Z"],         descText = L["Z-A"],         defaultDir = "ASC",  left = 0,           width = COL_NAME_X + COL_NAME_W, textX = COL_NAME_X, justify = "LEFT" },
+  { key = "CLASS", label = L["Class"], ascText = L["A-Z"],         descText = L["Z-A"],         defaultDir = "ASC",  left = COL_CLASS_X, width = COL_CLASS_W,             textX = 0,          justify = "LEFT" },
+  { key = "LEVEL", label = L["Level"], ascText = L["low to high"], descText = L["high to low"], defaultDir = "DESC", left = COL_LEVEL_X, width = COL_LEVEL_W,             textX = 0,          justify = "RIGHT" },
+  { key = "HATE",  label = L["Hate"],  ascText = L["low to high"], descText = L["high to low"], defaultDir = "DESC", left = COL_RANK_X,  right = COL_RANK_RIGHT,          textX = 0,          justify = "RIGHT" },
 }
 
 -- Crisp 5x3 pixel sort triangle built from plain textures (no font glyph risk).
@@ -188,7 +188,8 @@ local function CreateHeader(list)
         local order = (list.activeSortDir == "ASC") and def.ascText or def.descText
         GameTooltip:SetText(string.format(L["Sorted by %s (%s)\nClick to reverse order."], def.label, order), 1, 1, 1, 1, true)
       else
-        GameTooltip:SetText(string.format(L["Sort by %s (%s)"], def.label, def.ascText), 1, 1, 1, 1, true)
+        local order = (def.defaultDir == "DESC") and def.descText or def.ascText
+        GameTooltip:SetText(string.format(L["Sort by %s (%s)"], def.label, order), 1, 1, 1, 1, true)
       end
       GameTooltip:Show()
     end

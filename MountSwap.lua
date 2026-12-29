@@ -1,4 +1,4 @@
--- ArsenalForever - Mount swap (Extra tab): puts on the trinkets you picked when you mount, and the
+-- ArsenalForever - Mount swap (World tab): puts on the trinkets you picked when you mount, and the
 -- trinkets you wore back on when you dismount. The game blocks gear swaps in combat and while dead,
 -- so a swap that has to wait happens the moment it can. It also refuses them while you cast or loot
 -- (clicking a herb from your mount dismounts you straight into gathering): those swaps wait for the
@@ -82,6 +82,16 @@ local function Occupied()
   return type(loot) == "number" and loot > 0
 end
 
+local function WaitDone()
+  waiting = false
+  M:Update()
+end
+
+local function RetryDone()
+  retrying = false
+  M:Update()
+end
+
 function M:Update()
   if not ns.db then return end
   if SyncEvents then SyncEvents() end
@@ -132,19 +142,13 @@ function M:Update()
     tries = 0
     if not waiting then
       waiting = true
-      C_Timer.After(WAIT_EVERY, function()
-        waiting = false
-        M:Update()
-      end)
+      C_Timer.After(WAIT_EVERY, WaitDone)
     end
   end
   -- Swaps land a moment later: check again to confirm them, or retry one that didn't happen.
   if busy and not retrying and tries < MAX_TRIES then
     tries, retrying = tries + 1, true
-    C_Timer.After(1, function()
-      retrying = false
-      M:Update()
-    end)
+    C_Timer.After(1, RetryDone)
   end
   if SyncEvents then SyncEvents() end
 end
@@ -157,6 +161,9 @@ local mounted
 local eventsOn, targetEvOn = false, false
 local f = CreateFrame("Frame")
 f:SetScript("OnEvent", function(_, event)
+  if event == "BAG_UPDATE_DELAYED" and not (waiting or retrying or IsMounted() or next(CharDB().mountSaved) ~= nil) then
+    return
+  end
   if event == "UNIT_AURA" or event == "PLAYER_MOUNT_DISPLAY_CHANGED" then
     local now = IsMounted() and true or false
     if now == mounted then return end

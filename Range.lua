@@ -310,9 +310,7 @@ end
 ---------------------------------------------------------------------------
 -- Measuring a unit.
 ---------------------------------------------------------------------------
--- Returns lo, hi, state, detail (only when wanted), snipe and snipeId: whether your longest
--- attack (Sniper Shot for a hunter; marks and other 100-yard utility spells excluded) reaches an
--- enemy target, or nil when it isn't an enemy or the game gives no answer, and that spell's ID.
+-- Returns lo, hi, state, detail (only when wanted).
 -- state, from the game's own answers (so talents and buffs move the bands):
 --   "melee" a melee attack reaches it
 --   "dead"  inside the minimum range of your shots, and no melee attack reaches it
@@ -405,8 +403,8 @@ function R:Measure(unit, wantDetail)
     isPet = not issecret(p) and p == true
   end
 
-  -- Ranges are read on every check: talents (Hawk Eye) and buffs (Sniper Shot's +10 yd on your
-  -- next shots) change them while you play.
+  -- Ranges are cached on sp.mn/sp.mx and refreshed on UNIT_AURA("player") or RANGE_TTL so talents
+  -- (Hawk Eye) and buffs (Sniper Shot's +10 yd on your next shots) stay up to date.
   for _, sp in ipairs(spells) do
     if ((hostile and sp.harm) or (not hostile and sp.help)) and (not sp.pet or isPet) then
       local mn, mx = sp.mn, sp.mx
@@ -456,8 +454,8 @@ function R:Measure(unit, wantDetail)
   -- A melee "in" only counts while nothing shows the target is past melee range.
   if lo >= MELEE then meleeIn = false end
 
-  -- Your longest attack. On a tie (a buff lifting your other shots to its range) keep the one
-  -- that was longest on its own, so the icon stays Sniper Shot.
+  -- Your longest attack. On a tie (a buff lifting other shots to its range) keep the one
+  -- that was longest on its own so the "long" band stays stable.
   local longest = 0
   wipe(ties)
   for _, a in ipairs(attacks) do
@@ -477,7 +475,7 @@ function R:Measure(unit, wantDetail)
       if a[1] == R.longestId then pick = a end
     end
   end
-  local snipe, snipeId = pick and pick[4], pick and pick[1]
+  local snipe = pick and pick[4]
 
   local otherIn, dead, deadMin = false, false, nil
   for _, a in ipairs(attacks) do
@@ -507,7 +505,7 @@ function R:Measure(unit, wantDetail)
   else
     state = "far"
   end
-  return lo, hi, state, detail, snipe, snipeId
+  return lo, hi, state, detail
 end
 
 -- "45-51 yd", "100+ yd", "0-5 yd" or "?".

@@ -325,9 +325,36 @@ local function AttachTooltip(widget, tip)
   widget:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
+local SCOPE_BY_KEY = {
+  scale = "scale",
+  friendly = "combat", combatOnly = "combat", colors = "combat", glow = "combat",
+  showYd = "combat", castbar = "combat", attach = "combat", plateY = "combat",
+  icon = "combat", killAlert = "combat", killSound = "combat", enemyImmune = "combat",
+  execPlayers = "combat", execNPCs = "combat", execThreshold = "combat",
+  execOffsetY = "combat", execLockNameplates = "combat",
+  world = "world", worldSound = "world", worldPingAgain = "world",
+  trackSwap = "world", trackSwapInterval = "world",
+  mountSwap = "world", mountSwapTarget = "world",
+  aggroGlow = "world", aggroOpacity = "world", aggroStyle = "world",
+  autoSwitchCaves = "maps", gatherShowMining = "maps", gatherShowHerbs = "maps",
+  gatherRecordNodes = "maps", gatherSkillFilter = "maps",
+  autoSwitchDungeon = "maps", autoOpenDungeon = "maps",
+  dungeonShowBosses = "maps", dungeonTrackBossKills = "maps",
+  fastLoot = "items", itemLock = "items", restockEnabled = "items",
+  restockBestAmmo = "items", torchHelper = "items", torchNightOnly = "items",
+  nemesisEnabled = "nemesis",
+  hunterGrowlOffPvP = "hunter", hunterGrowlOffInstance = "hunter",
+  hunterGrowlOnWorld = "hunter", hunterBiteClawPvP = "hunter",
+  hunterGrowlWarn = "hunter", hunterTrainWarn = "hunter",
+  hunterDungeonHelper = "hunter",
+  minimapButton = "minimap",
+}
+
+local unlockBtn
+
 local function Set(key, value)
   ns.db[key] = value
-  ns:ApplySettings()
+  ns:ApplySettings(SCOPE_BY_KEY[key])
 end
 
 local function Check(parent, label, key, tip)
@@ -428,7 +455,7 @@ local function SizeStepper(parent)
 end
 
 local function PlaceStepper(parent)
-  local places = ns.Display.PLACES
+  local places = ns.Display and ns.Display.PLACES or { "character" }
   local f = CreateFrame("Frame", nil, parent)
   f:SetSize(STEPPER_W, 24)
   f:EnableMouse(true)
@@ -608,12 +635,14 @@ local function Pickup(id)
 end
 
 local function SlotBar(parent)
+  local maxSlots = ns.Priority and ns.Priority.MAX or 0
   local f = CreateFrame("Frame", nil, parent)
-  f:SetSize(SLOT_BAR_W, math.ceil(ns.Priority.MAX / SLOT_COLS) * SLOT_ROW - 4)
+  f:SetSize(SLOT_BAR_W, math.ceil(math.max(1, maxSlots) / SLOT_COLS) * SLOT_ROW - 4)
   f.slots = {}
   local dragFrom
 
   local function Drop(i)
+    if not ns.Priority then return end
     local id = CursorSpell()
     if not id then return end
     if dragFrom and dragFrom ~= i then
@@ -627,7 +656,7 @@ local function SlotBar(parent)
     f:Refresh()
   end
 
-  for i = 1, ns.Priority.MAX do
+  for i = 1, maxSlots do
     local b = CreateFrame("Button", nil, f)
     b:SetSize(PRIO_SLOT, PRIO_SLOT)
     b:SetPoint("TOPLEFT", (i - 1) % SLOT_COLS * (PRIO_SLOT + SLOT_GAP), -math.floor((i - 1) / SLOT_COLS) * SLOT_ROW)
@@ -649,6 +678,7 @@ local function SlotBar(parent)
 
     b:SetScript("OnReceiveDrag", function() Drop(i) end)
     b:SetScript("OnClick", function(_, btn)
+      if not ns.Priority then return end
       if btn == "RightButton" then
         ns.Priority:Clear(i)
         ns.Priority:Touched()
@@ -658,13 +688,14 @@ local function SlotBar(parent)
       end
     end)
     b:SetScript("OnDragStart", function()
+      if not ns.Priority then return end
       local id = ns.Priority:SpellID(ns.Priority:Get(i))
       if not id then return end
       Pickup(id)
       if GetCursorInfo() then dragFrom = i end
     end)
     b:SetScript("OnEnter", function(self)
-      local id = ns.Priority:SpellID(ns.Priority:Get(i))
+      local id = ns.Priority and ns.Priority:SpellID(ns.Priority:Get(i))
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
       if id then
         GameTooltip:SetSpellByID(id)
@@ -693,7 +724,7 @@ local function SlotBar(parent)
 
   function f:Refresh()
     for i, b in ipairs(self.slots) do
-      local id = ns.Priority:SpellID(ns.Priority:Get(i))
+      local id = ns.Priority and ns.Priority:SpellID(ns.Priority:Get(i))
       b.icon:SetTexture(id and C_Spell.GetSpellTexture(id) or nil)
       b.icon:SetShown(id ~= nil)
     end
@@ -720,6 +751,7 @@ local function TrinketSlot(parent, slot, label)
   b.label:SetText(label)
 
   local function Drop()
+    if not ns.MountSwap then return end
     local kind, id = GetCursorInfo()
     if kind ~= "item" then return end
     if not ns.MountSwap.IsTrinket(id) then
@@ -733,14 +765,14 @@ local function TrinketSlot(parent, slot, label)
   b:SetScript("OnReceiveDrag", Drop)
   b:SetScript("OnClick", function(_, btn)
     if btn == "RightButton" then
-      ns.MountSwap:Set(slot, nil)
+      if ns.MountSwap then ns.MountSwap:Set(slot, nil) end
       b:Refresh()
     elseif GetCursorInfo() then
       Drop()
     end
   end)
   b:SetScript("OnEnter", function(self)
-    local id = ns.MountSwap:Get(slot)
+    local id = ns.MountSwap and ns.MountSwap:Get(slot)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     if id then
       GameTooltip:SetItemByID(id)
@@ -753,7 +785,7 @@ local function TrinketSlot(parent, slot, label)
   end)
   b:SetScript("OnLeave", function() GameTooltip:Hide() end)
   function b:Refresh()
-    local icon = ns.MountSwap.Icon(ns.MountSwap:Get(slot))
+    local icon = ns.MountSwap and ns.MountSwap.Icon(ns.MountSwap:Get(slot))
     self.icon:SetTexture(icon)
     self.icon:SetShown(icon ~= nil)
   end
@@ -825,7 +857,7 @@ local function BuildNodeColumn(parent, title, nodeType, x)
       else
         ns.db.gatherHiddenNodes[self.nodeName] = true
       end
-      ns:ApplySettings()
+      ns:ApplySettings("maps")
     end)
     col.rows[i] = row
   end
@@ -1143,7 +1175,7 @@ local function BuildMapsPage(mapsPage, Track)
       end
     end
     RefreshSkillInputs()
-    if changed then ns:ApplySettings() end
+    if changed then ns:ApplySettings("maps") end
   end
 
   minInput:SetScript("OnEnterPressed", function(self) CommitSkillRange(); self:ClearFocus() end)
@@ -1286,6 +1318,7 @@ local function BuildCombatPage(combatPage, Track)
   local bar = Track(SlotBar(combatPage))
   bar:SetPoint("TOPLEFT", note, "BOTTOMLEFT", 2, -12)
   local clearSlots = Button(combatPage, "Clear all", 86, function()
+    if not ns.Priority then return end
     for i = 1, ns.Priority.MAX do ns.Priority:Clear(i) end
     ns.Priority:Touched()
     bar:Refresh()
@@ -2122,7 +2155,7 @@ local function BuildHunterPage(hunterPage, Track, hostFrame)
       return
     end
     if IGNORE_KEYS[key] then return end
-    ns.Hunter:SetBinding(self.bindKey, ModPrefix() .. key)
+    if ns.Hunter then ns.Hunter:SetBinding(self.bindKey, ModPrefix() .. key) end
     StopCapture()
     RefreshBindUI()
   end
@@ -2134,7 +2167,7 @@ local function BuildHunterPage(hunterPage, Track, hostFrame)
       return
     end
     local wheel = delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN"
-    ns.Hunter:SetBinding(self.bindKey, ModPrefix() .. wheel)
+    if ns.Hunter then ns.Hunter:SetBinding(self.bindKey, ModPrefix() .. wheel) end
     StopCapture()
     RefreshBindUI()
   end
@@ -2167,7 +2200,7 @@ local function BuildHunterPage(hunterPage, Track, hostFrame)
     { 18, -246 }, { 374, -246 },
     { 18, -276 }, { 374, -276 },
   }
-  local actions = ns.Hunter:GetBindActions()
+  local actions = ns.Hunter and ns.Hunter:GetBindActions() or {}
   for i, def in ipairs(actions) do
     local pos = bindPositions[i]
     local row = CreateFrame("Frame", nil, hunterPage)
@@ -2191,7 +2224,7 @@ local function BuildHunterPage(hunterPage, Track, hostFrame)
 
     function btn:Refresh()
       if activeCapture == self then return end
-      self:SetText(ns.Hunter:FormatKey(ns.Hunter:GetBinding(def.key)))
+      self:SetText(ns.Hunter and ns.Hunter:FormatKey(ns.Hunter:GetBinding(def.key)) or "")
     end
 
     btn:SetScript("OnClick", function(self, mouseBtn)
@@ -2199,7 +2232,7 @@ local function BuildHunterPage(hunterPage, Track, hostFrame)
         if activeCapture == self then
           StopCapture()
         else
-          ns.Hunter:SetBinding(def.key, "")
+          if ns.Hunter then ns.Hunter:SetBinding(def.key, "") end
           RefreshBindUI()
         end
       else
@@ -2214,7 +2247,7 @@ local function BuildHunterPage(hunterPage, Track, hostFrame)
       if activeCapture ~= self then return end
       local mapped = MOUSE_MAP[mouseBtn]
       if mapped then
-        ns.Hunter:SetBinding(def.key, ModPrefix() .. mapped)
+        if ns.Hunter then ns.Hunter:SetBinding(def.key, ModPrefix() .. mapped) end
         StopCapture()
         RefreshBindUI()
       end
@@ -2225,14 +2258,14 @@ local function BuildHunterPage(hunterPage, Track, hostFrame)
 
   local clearBindsBtn = Button(hunterPage, "Clear All", 110, function()
     StopCapture()
-    ns.Hunter:ClearAllBindings()
+    if ns.Hunter then ns.Hunter:ClearAllBindings() end
     RefreshBindUI()
   end)
   clearBindsBtn:SetPoint("TOPLEFT", 590, -312)
 
   local presetBtn = Button(hunterPage, "Defaults", 110, function()
     StopCapture()
-    ns.Hunter:ApplyShiftScrollPreset()
+    if ns.Hunter then ns.Hunter:ApplyShiftScrollPreset() end
     RefreshBindUI()
   end)
   presetBtn:SetPoint("RIGHT", clearBindsBtn, "LEFT", -8, 0)
@@ -2277,11 +2310,13 @@ local function BuildHunterPage(hunterPage, Track, hostFrame)
   helperNote:SetSpacing(2)
   helperNote:SetText("Shift+Drag the Dungeon bar to move it. Macro targets /click ArsenalForeverDismissBtn and /click ArsenalForeverEyesBtn are always available.")
 
-  ns.Hunter.OnStateChanged = function()
-    if hostFrame and hostFrame:IsShown() then
-      hunterStatus:Refresh()
-      RefreshBindUI()
-      helperStatus:Refresh()
+  if ns.Hunter then
+    ns.Hunter.OnStateChanged = function()
+      if hostFrame and hostFrame:IsShown() then
+        hunterStatus:Refresh()
+        RefreshBindUI()
+        helperStatus:Refresh()
+      end
     end
   end
 end
@@ -2349,10 +2384,10 @@ local function Build()
   mini:SetPoint("RIGHT", header, "RIGHT", -114, 0)
   sub:SetPoint("RIGHT", mini, "LEFT", -12, 0)
   sub:SetWordWrap(false)
-  sub:SetText("Combat HUD, world tools, maps, items, and PvP rivalries.")
   frame.subtitle = sub
 
   local unlock = BuildCombatPage(NewPage(), Track)
+  unlockBtn = unlock
   BuildWorldPage(NewPage(), Track)
 
   local mapsPage = NewPage()
@@ -2441,6 +2476,12 @@ local function Build()
     selectTab(currentTab)
   end)
   frame:Hide()
+end
+
+function O:RefreshUnlock()
+  if frame and unlockBtn then
+    unlockBtn:SetText(ns:IsUnlocked() and "Lock indicator" or "Unlock to move")
+  end
 end
 
 function O:Show(tabKey)

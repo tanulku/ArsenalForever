@@ -25,7 +25,7 @@
 
 -- PURE: turns a stream of range brackets [lo, hi] into distance estimates.
 --   mid  the middle of the bracket (what bracket-only addons show)
---   A    trend: the closing rate from the last two boundary crossings, extrapolated
+--   A    trend: the closing rate from the last two boundary crossings (used by B)
 --   B    where the game gives the player's position and the target stands still: the target's
 --        spot, fitted to the last few crossings, and the distance to it. Otherwise A plus live speeds
 --        (both stopped = freeze), a slowdown when an expected crossing does not come, and a
@@ -99,7 +99,8 @@ function Estimator:update(now, dt, lo, hi, sp, px, py, still, mine)
 
   if self.tx then
     -- Position mode: the target stands at (tx, ty); the range is the distance to it.
-    self.b = math.max(0, math.sqrt((px - self.tx) ^ 2 + (py - self.ty) ^ 2) - Estimator.REACH)
+    local dx, dy = px - self.tx, py - self.ty
+    self.b = math.max(0, math.sqrt(dx * dx + dy * dy) - Estimator.REACH)
   elseif self.b then
     local moving = known and sp > 0.05 or not known and self.evidence
     if known and moving and not self.moving then
@@ -149,9 +150,6 @@ function Estimator:update(now, dt, lo, hi, sp, px, py, still, mine)
     local t = now - dt / 2
     local last = self.last
     local fresh = last and t - last.t < Estimator.WINDOW and t > last.t
-    -- A: plain trend between the last two crossings (0 when the same boundary is crossed back).
-    self.aRate = fresh and (at - last.at) / (t - last.t) or 0
-    self.anchor, self.anchorT = at, t
     -- B: the measured rate when it agrees with this crossing's direction, otherwise assume
     -- we are moving straight along the line at the current combined speed.
     local measured = fresh and (at - last.at) / (t - last.t)
@@ -171,20 +169,35 @@ function Estimator:update(now, dt, lo, hi, sp, px, py, still, mine)
     self.b = at + ((known and sp > 0.05 or not known and self.evidence) and self.bRate * dt / 2 or 0)
     if not known then self.evidence = true end
     self.spSum, self.spT = 0, 0
-    self.last = { t = t, at = at }
+    local lastRec = self._last
+    if not lastRec then
+      lastRec = {}
+      self._last = lastRec
+    end
+    lastRec.t, lastRec.at = t, at
+    self.last = lastRec
 
     if px and still then
       -- where you stood at the crossing, half a tick back
       local cx, cy = px - (self.vx or 0) * dt / 2, py - (self.vy or 0) * dt / 2
-      self.fixes = self.fixes or {}
-      table.insert(self.fixes, { cx, cy, at + Estimator.REACH })
-      if #self.fixes > Estimator.FIXES then table.remove(self.fixes, 1) end
+      local fixes = self.fixes
+      if not fixes then
+        fixes = {}
+        self.fixes = fixes
+      end
+      if #fixes >= Estimator.FIXES then
+        local recycled = table.remove(fixes, 1)
+        recycled[1], recycled[2], recycled[3] = cx, cy, at + Estimator.REACH
+        fixes[#fixes + 1] = recycled
+      else
+        fixes[#fixes + 1] = { cx, cy, at + Estimator.REACH }
+      end
       if self.tx then
         if #self.fixes > 1 then self:solve() else self:pin(px, py, at) end
       elseif self.vx then
         -- First fix: we cross the boundary moving straight along the line, so the target is
         -- ahead of us when we close in and behind us when we back off.
-        local v = math.sqrt(self.vx ^ 2 + self.vy ^ 2)
+        local v = math.sqrt(self.vx * self.vx + self.vy * self.vy)
         if v > 0.5 then
           local r = (at + Estimator.REACH) * -dir / v
           self.tx, self.ty = px + self.vx * r, py + self.vy * r
@@ -250,15 +263,18 @@ local function fit(fixes, tx, ty)
   return tx, ty, err
 end
 
+local solveOffsets = { 0, 2, -2 }
+
 function Estimator:solve()
   local tx, ty = self.tx, self.ty
   local bx, by, best = fit(self.fixes, tx, ty)
-  local v = self.vx and math.sqrt(self.vx ^ 2 + self.vy ^ 2) or 0
+  local v = self.vx and math.sqrt(self.vx * self.vx + self.vy * self.vy) or 0
   if v > 0.5 and self.px then
     -- the same point mirrored across the line you run along, and a nudge to each side of it
     local ux, uy = self.vx / v, self.vy / v
     local side = (tx - self.px) * -uy + (ty - self.py) * ux
-    for _, off in ipairs({ -2 * side, 2, -2 }) do
+    solveOffsets[1] = -2 * side
+    for _, off in ipairs(solveOffsets) do
       local x, y, err = fit(self.fixes, tx - uy * off, ty + ux * off)
       if err < best - 1e-6 then bx, by, best = x, y, err end
     end

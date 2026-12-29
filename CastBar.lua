@@ -10,14 +10,12 @@ local issecret = issecretvalue or function() return false end
 local MEDIA = "Interface\\AddOns\\ArsenalForever\\Media\\"
 local FONT = MEDIA .. "fonts\\ExpresswayFree.ttf"
 local BAR_FILL, BAR_BACK = MEDIA .. "bar-plain.tga", MEDIA .. "bar-back.tga"
--- Cast and channel gradients (dark to bright), and the shell colours.
+-- Cast/channel gradient (dark to bright), and the shell colours.
 local CAST_GRAD = { lo = { 0.082, 0.000, 0.392 }, hi = { 0.475, 0.463, 0.812 } }
-local CHANNEL_GRAD = CAST_GRAD
 local SHELL_BG, SHELL_BORDER = { 0.055, 0.039, 0.008, 1 }, { 0, 0, 0, 1 }
 local BORDER = 2
 
 local holder = CreateFrame("Frame", "ArsenalForeverCastBar", UIParent, "BackdropTemplate")
-holder:SetSize(152, 9)
 holder:SetClampedToScreen(true)
 holder:SetMovable(true)
 holder:EnableMouse(false)
@@ -41,6 +39,7 @@ local function Position()
 end
 
 local unlocked, moving
+local eventsOn = false
 
 -- Catches the mouse only while unlocked, or while Shift is held over a visible bar (Shift + drag
 -- moves it mid-cast), so it never blocks clicks on the ground under your feet.
@@ -97,20 +96,13 @@ local bar
 local startT, endT, channel
 local timerAt = 0
 
--- Colour objects per gradient, made once (Paint runs on every cast event).
-local gradients = {}
-local function Gradient(g)
-  local c = gradients[g]
-  if not c then
-    c = { CreateColor(unpack(g.lo)), CreateColor(unpack(g.hi)) }
-    gradients[g] = c
-  end
-  return c
-end
-
+-- Colour objects made once (Paint runs on every cast event).
+local gradLo, gradHi
 local function Paint()
-  local c = Gradient(channel and CHANNEL_GRAD or CAST_GRAD)
-  bar:GetStatusBarTexture():SetGradient("HORIZONTAL", c[1], c[2])
+  if not gradLo then
+    gradLo, gradHi = CreateColor(unpack(CAST_GRAD.lo)), CreateColor(unpack(CAST_GRAD.hi))
+  end
+  bar:GetStatusBarTexture():SetGradient("HORIZONTAL", gradLo, gradHi)
 end
 
 -- The frame grows by the border around a fill of a fixed size.
@@ -205,7 +197,6 @@ local CAST_EVENTS = {
 local events = CreateFrame("Frame")
 events:SetScript("OnEvent", Read)
 
-local eventsOn = false
 local function SyncEvents(on)
   on = on and true or false
   if on == eventsOn then return end

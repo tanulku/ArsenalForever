@@ -61,10 +61,6 @@ local function Seen(unit, isPlate)
   if isPlate then ns:Fire("ENEMY_PLATE", unit, rec) end
 end
 
-function P:RecordForPlate(unit)
-  return ns.Ledger:Get(plateKeys[unit])
-end
-
 -- Re-evaluates visible plates after the ledger changes (no alerts).
 function P:Rescan()
   if not ns:IsEnabled() then return end
@@ -95,11 +91,6 @@ function P:Nearby()
   if trec and not seen[trec.key] then out[#out + 1] = trec end
   table.sort(out, function(a, b) return a.hateScore > b.hateScore end)
   return out
-end
-
--- Debug: bypasses cooldown checks.
-function P:ResetCooldowns()
-  wipe(alertAt)
 end
 
 ns:Listen("LOGIN", function()

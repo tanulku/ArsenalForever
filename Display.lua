@@ -51,12 +51,9 @@ local counters = {}
 local long
 
 local FONT = "Interface\\AddOns\\ArsenalForever\\Media\\fonts\\ExpresswayFree.ttf"
-local function Font()
-  return FONT
-end
 
 local function SetFace(fs, size, flags)
-  fs:SetFont(Font(), size, flags)
+  fs:SetFont(FONT, size, flags)
   if not fs:GetFont() then fs:SetFont(DEFAULT_FONT, size, flags) end
 end
 
@@ -94,7 +91,7 @@ local function Recall(guid)
   if not m then return ns.Estimator.new(), false end
   memory[guid] = nil
   local e = m.est
-  e.bRate, e.aRate, e.moving, e.guessed = 0, 0, nil, nil
+  e.bRate, e.moving, e.guessed = 0, nil, nil
   e.px, e.vx, e.vy = nil, nil, nil
   e.lo, e.hi = nil, nil
   e.last, e.spSum, e.spT = nil, nil, nil
@@ -176,7 +173,10 @@ local function SyncCastEvents(on)
   if on == castEventsOn then return end
   castEventsOn = on
   casts:UnregisterAllEvents()
-  if not on then return end
+  if not on then
+    cdEventsOk = false
+    return
+  end
   pcall(casts.RegisterUnitEvent, casts, "UNIT_SPELLCAST_SUCCEEDED", "player")
   cdEventsOk = pcall(casts.RegisterEvent, casts, "SPELL_UPDATE_COOLDOWN")
   pcall(casts.RegisterEvent, casts, "SPELLS_CHANGED")
@@ -281,7 +281,7 @@ local function Tick(dt)
   if ns.db.attach ~= "character" then Pin() end
   local lo, hi, state = ns.Range:Measure("target")
   local pickId = (ns.db.icon ~= "off" and not TargetDead())
-    and ns.Priority:Pick(Ready, state, ns.Range.hostile, lo, hi) or nil
+    and ns.Priority:Pick(Ready, state, ns.Range.hostile, hi) or nil
   if pickId ~= shownIcon then
     shownIcon = pickId
     for _, f in ipairs(counters) do
@@ -311,7 +311,8 @@ local function Tick(dt)
     -- A standing target placed by position: its distance from where you are now.
     local b = est.b
     if est.tx and px then
-      b = math.max(0, math.sqrt((px - est.tx) ^ 2 + (py - est.ty) ^ 2) - ns.Estimator.REACH)
+      local dx, dy = px - est.tx, py - est.ty
+      b = math.max(0, math.sqrt(dx * dx + dy * dy) - ns.Estimator.REACH)
     end
     if not b or b < lo - TRUST or (hi and b > hi + TRUST) then
       est = ns.Estimator.new()

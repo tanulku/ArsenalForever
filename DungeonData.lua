@@ -1698,10 +1698,6 @@ local WORLD_ENTRANCES = {
   [1445] = { -- Dustwallow Marsh
     { x = 0.525, y = 0.765, dungeonId = "onyxias_lair", isRaid = true },
   },
-  [2482] = { -- Mount Hyjal
-  },
-  [1452] = { -- Winterspring
-  },
 }
 
 function DD:GetWorldEntrances(mapID)

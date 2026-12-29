@@ -46,7 +46,6 @@ C.CONFIDENCE = {
 
 C.ATTRIBUTION = {
   WINDOW = 10,          -- seconds before death that "targeting you" evidence counts
-  SEEN_WINDOW = 30,     -- seconds a hostile player stays a prompt candidate after being seen
   CACHE_TTL = 120,      -- forget observed hostiles after this long
   MAX_CANDIDATES = 4,   -- buttons in the "Who killed you?" prompt
   PROMPT_TIMEOUT = 120, -- seconds before an unanswered prompt is dropped

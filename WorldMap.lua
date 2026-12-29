@@ -12,7 +12,7 @@ local ADDON, ns = ...
 
 local WM = {}
 ns.WorldMap = WM
-local F = {}
+local F = { colX = {}, rowY = {}, oColX = {}, oRowY = {} }
 
 local CFG = {
   MIN_W = 260, MAX_W = 440, W_STEP = 40, DEFAULT_W = 440,
@@ -806,11 +806,11 @@ local function RenderOverlays(mapID, lw, lh, cw, ch)
         local numWide = math.ceil(ow / TILE)
         local numTall = math.ceil(oh / TILE)
         local subLayer = (info.isDrawOnTopLayer and 3) or 1
-        local oColX = {}
+        local oColX = F.oColX
         for k = 0, numWide do
           oColX[k] = (ox + math.min(k * TILE, ow)) * sx
         end
-        local oRowY = {}
+        local oRowY = F.oRowY
         for j = 0, numTall do
           oRowY[j] = (oy + math.min(j * TILE, oh)) * sy
         end
@@ -1791,11 +1791,11 @@ local function RenderTiles(mapID)
   local ch = mapCanvas:GetHeight()
   if cw <= 0 or ch <= 0 then return false end
 
-  local colX = {}
+  local colX = F.colX
   for c = 0, cols do
     colX[c] = (c == cols) and cw or ((c * tw / lw) * cw)
   end
-  local rowY = {}
+  local rowY = F.rowY
   for r = 0, rows do
     rowY[r] = (r == rows) and ch or ((r * th / lh) * ch)
   end
@@ -1875,6 +1875,35 @@ local function ClassColor(unit)
   return 0.4, 0.85, 1.0
 end
 
+function F.ApplyUnitPositionFrame(mapID)
+  if unitPosFrame.SetUiMapID then unitPosFrame:SetUiMapID(mapID) end
+  if unitPosFrame.ClearUnits then unitPosFrame:ClearUnits() end
+  if unitPosFrame.AddUnit then
+    unitPosFrame:AddUnit("player", CFG.PLAYER_ARROW, 32, 32, 1, 1, 1, 1, 7, true)
+    local inRaid = F.SafeBool(IsInRaid)
+    local inGroup = F.SafeBool(IsInGroup)
+    if inRaid then
+      local count = GetNumGroupMembers and CleanNum(GetNumGroupMembers()) or 0
+      for i = 1, count do
+        local u = "raid" .. i
+        if F.SafeBool(UnitExists, u) and not F.SafeBool(UnitIsUnit, u, "player") then
+          local r, g, b = ClassColor(u)
+          unitPosFrame:AddUnit(u, CFG.DOT_TEX, 8, 8, r, g, b, 1, 2, false)
+        end
+      end
+    elseif inGroup then
+      for i = 1, 4 do
+        local u = "party" .. i
+        if F.SafeBool(UnitExists, u) and not F.SafeBool(UnitIsUnit, u, "player") then
+          local r, g, b = ClassColor(u)
+          unitPosFrame:AddUnit(u, CFG.DOT_TEX, 9, 9, r, g, b, 1, 2, false)
+        end
+      end
+    end
+  end
+  if unitPosFrame.FinalizeUnits then unitPosFrame:FinalizeUnits() end
+end
+
 local function SyncUnitPositionFrame(mapID)
   if not unitPosFrame then
     unitPosActive = false
@@ -1887,34 +1916,7 @@ local function SyncUnitPositionFrame(mapID)
     return
   end
   unitPosErr = nil
-  local ok, err = pcall(function()
-    if unitPosFrame.SetUiMapID then unitPosFrame:SetUiMapID(mapID) end
-    if unitPosFrame.ClearUnits then unitPosFrame:ClearUnits() end
-    if unitPosFrame.AddUnit then
-      unitPosFrame:AddUnit("player", CFG.PLAYER_ARROW, 32, 32, 1, 1, 1, 1, 7, true)
-      local inRaid = F.SafeBool(IsInRaid)
-      local inGroup = F.SafeBool(IsInGroup)
-      if inRaid then
-        local count = GetNumGroupMembers and CleanNum(GetNumGroupMembers()) or 0
-        for i = 1, count do
-          local u = "raid" .. i
-          if F.SafeBool(UnitExists, u) and not F.SafeBool(UnitIsUnit, u, "player") then
-            local r, g, b = ClassColor(u)
-            unitPosFrame:AddUnit(u, CFG.DOT_TEX, 8, 8, r, g, b, 1, 2, false)
-          end
-        end
-      elseif inGroup then
-        for i = 1, 4 do
-          local u = "party" .. i
-          if F.SafeBool(UnitExists, u) and not F.SafeBool(UnitIsUnit, u, "player") then
-            local r, g, b = ClassColor(u)
-            unitPosFrame:AddUnit(u, CFG.DOT_TEX, 9, 9, r, g, b, 1, 2, false)
-          end
-        end
-      end
-    end
-    if unitPosFrame.FinalizeUnits then unitPosFrame:FinalizeUnits() end
-  end)
+  local ok, err = pcall(F.ApplyUnitPositionFrame, mapID)
   unitPosActive = ok and true or false
   if unitPosActive then
     unitPosFrame:Show()
@@ -2113,11 +2115,11 @@ function F.RenderCaveTiles(floor)
   local ch = mapCanvas:GetHeight()
   if cw <= 0 or ch <= 0 then return false end
 
-  local colX = {}
+  local colX = F.colX
   for c = 0, cols do
     colX[c] = (c == cols) and cw or ((c * tw / lw) * cw)
   end
-  local rowY = {}
+  local rowY = F.rowY
   for r = 0, rows do
     rowY[r] = (r == rows) and ch or ((r * th / lh) * ch)
   end
@@ -2276,7 +2278,12 @@ UpdateCavePositions = function(skipAutoCheck)
   local cw, ch = mapCanvas:GetWidth(), mapCanvas:GetHeight()
   if cw <= 0 or ch <= 0 then return end
 
-  local px, py = UpdateCavePlayerPinOnly()
+  local px, py
+  if skipAutoCheck or not (CAVE_UI.smoothFrame and CAVE_UI.smoothFrame:GetScript("OnUpdate")) then
+    px, py = UpdateCavePlayerPinOnly()
+  else
+    px, py = CAVE_UI.lastPinX, CAVE_UI.lastPinY
+  end
 
   if headerBar and headerBar:IsShown() then
     local key = px and py and (math.floor(px * 1000 + 0.5) * 10000 + math.floor(py * 1000 + 0.5)) or false
@@ -2347,13 +2354,17 @@ local function UpdatePositions(forceLive)
   end
 
   -- Auto-switch into an open-world cave/mine micro-dungeon when walking indoors
+  -- (or on a continent map where Classic drops mapID at cave thresholds).
   if followPlayer and not inBG then
-    local cave, cFloor, hasArt = CurrentPlayerCave()
-    if cave and hasArt then
-      activeCave = cave
-      activeCaveFloor = cFloor or 1
-      RenderActiveCave()
-      return
+    local info = viewingMapID and MapInfo(viewingMapID)
+    if F.SafeBool(IsIndoors) or (info and info.mapType == 2) then
+      local cave, cFloor, hasArt = CurrentPlayerCave()
+      if cave and hasArt then
+        activeCave = cave
+        activeCaveFloor = cFloor or 1
+        RenderActiveCave()
+        return
+      end
     end
   end
 
@@ -2566,7 +2577,7 @@ ShowPlayerMap = function()
     UpdatePositions(true)
   else
     if IsDungeonOrRaid(CurrentInstanceInfo()) then
-      headerTitle:SetText("Unmapped instance - click D")
+      headerTitle:SetText("Unmapped instance")
     else
       headerTitle:SetText("No map here")
     end
@@ -3218,7 +3229,7 @@ function F.BuildMapHeader(parent)
   dungeonBtn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:SetText("Browse Dungeon & Raid Maps", 0.96, 0.84, 0.45)
-    GameTooltip:AddLine("20 Classic, 9 Forever, 3 Raids", 0.85, 0.85, 0.85)
+    GameTooltip:AddLine("Browse built-in and pack dungeon maps", 0.85, 0.85, 0.85)
     GameTooltip:Show()
   end)
   dungeonBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -3418,6 +3429,29 @@ function F.OnMapHide()
   NotifyUI()
 end
 
+function F.SyncFollowPlayerMap(forceLive)
+  local cave, cFloor, hasArt = CurrentPlayerCave()
+  if cave and hasArt then
+    if viewMode ~= "cave" or activeCave ~= cave then
+      activeCave = cave
+      activeCaveFloor = cFloor or 1
+      RenderActiveCave()
+    else
+      UpdateCavePositions(true)
+    end
+    return
+  elseif viewMode == "cave" then
+    ShowPlayerMap()
+    return
+  end
+  local id = PlayerBestMap()
+  if id and id ~= viewingMapID then
+    SetViewingMap(id, true)
+  else
+    UpdatePositions(forceLive)
+  end
+end
+
 function F.OnMapEvent(_, event, arg1, arg2, _, _, arg5)
   if not (win and win:IsShown()) then return end
   local inDungeonView = (viewMode == "dungeon")
@@ -3463,26 +3497,7 @@ function F.OnMapEvent(_, event, arg1, arg2, _, _, arg5)
     RefreshZoneKind()
     if CheckInstanceContext(false) then return end
     if (viewMode == "world" or viewMode == "cave") and followPlayer then
-      local cave, cFloor, hasArt = CurrentPlayerCave()
-      if cave and hasArt then
-        if viewMode ~= "cave" or activeCave ~= cave then
-          activeCave = cave
-          activeCaveFloor = cFloor or 1
-          RenderActiveCave()
-        else
-          UpdateCavePositions(true)
-        end
-        return
-      elseif viewMode == "cave" then
-        ShowPlayerMap()
-        return
-      end
-      local id = PlayerBestMap()
-      if id and id ~= viewingMapID then
-        SetViewingMap(id, true)
-      else
-        UpdatePositions(true)
-      end
+      F.SyncFollowPlayerMap(true)
     end
   elseif event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" then
     if viewMode == "dungeon" and activeDungeon and currentInstanceDungeonId == activeDungeon.id then
@@ -3492,26 +3507,7 @@ function F.OnMapEvent(_, event, arg1, arg2, _, _, arg5)
       return
     end
     if (viewMode == "world" or viewMode == "cave") and followPlayer then
-      local cave, cFloor, hasArt = CurrentPlayerCave()
-      if cave and hasArt then
-        if viewMode ~= "cave" or activeCave ~= cave then
-          activeCave = cave
-          activeCaveFloor = cFloor or 1
-          RenderActiveCave()
-        else
-          UpdateCavePositions(true)
-        end
-        return
-      elseif viewMode == "cave" then
-        ShowPlayerMap()
-        return
-      end
-      local id = PlayerBestMap()
-      if id and id ~= viewingMapID then
-        SetViewingMap(id, true)
-      else
-        UpdatePositions(false)
-      end
+      F.SyncFollowPlayerMap(false)
     end
   end
 end
@@ -3824,25 +3820,8 @@ function WM:ApplySettings()
     if win and win:IsShown() then win:Hide() end
     return
   end
-  if ns.db.worldMapOpen then
-    if not self:IsOpen() then
-      self:SetOpen(true)
-    elseif win then
-      win:SetAlpha(TargetAlpha())
-      LayoutWindowSize()
-      if viewMode == "dungeon" and activeDungeon then
-        RenderActiveDungeon()
-      elseif viewMode == "cave" and activeCave then
-        if ns.db.autoSwitchCaves == false then
-          ShowPlayerMap()
-        else
-          RenderActiveCave()
-        end
-      elseif viewingMapID then
-        RenderTiles(viewingMapID)
-      end
-      UpdatePositions()
-    end
+  if ns.db.worldMapOpen and not self:IsOpen() then
+    self:SetOpen(true)
   elseif win and win:IsShown() then
     win:SetAlpha(TargetAlpha())
     LayoutWindowSize()

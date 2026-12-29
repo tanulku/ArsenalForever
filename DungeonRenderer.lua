@@ -220,70 +220,8 @@ function DR:SetFloorBarAlpha(alpha)
   end
 end
 
----------------------------------------------------------------------------
--- Pin repositioning (unlock in Settings > Dungeon Maps). Dragged positions
--- persist as overrides in ArsenalForeverDB.pinOverrides[dungeonId][floorIndex],
--- keyed "b:<boss name>" for boss/rare pins and "e:<entrance label>" for
--- entrance pins (a "#n" suffix disambiguates repeats on the same floor).
--- Overrides are applied over the data coordinates at render time, so they
--- survive addon file updates.
----------------------------------------------------------------------------
-local function PinsUnlocked()
-  return ns.db and ns.db.dungeonPinsUnlocked and true or false
-end
-
-local function GetPinOverride(dungeonId, floorIndex, pinKey)
-  local db = ns.db
-  if not (db and dungeonId and pinKey and type(db.pinOverrides) == "table") then return nil end
-  local byFloor = db.pinOverrides[dungeonId]
-  local byPin = type(byFloor) == "table" and byFloor[floorIndex] or nil
-  local ov = type(byPin) == "table" and byPin[pinKey] or nil
-  if type(ov) == "table" and type(ov.x) == "number" and type(ov.y) == "number" then
-    return ov
-  end
-  return nil
-end
-
-local function SetPinOverride(dungeonId, floorIndex, pinKey, x, y)
-  local db = ns.db
-  if not (db and dungeonId and floorIndex and pinKey) then return end
-  if type(db.pinOverrides) ~= "table" then db.pinOverrides = {} end
-  local byFloor = db.pinOverrides[dungeonId]
-  if type(byFloor) ~= "table" then byFloor = {}; db.pinOverrides[dungeonId] = byFloor end
-  local byPin = byFloor[floorIndex]
-  if type(byPin) ~= "table" then byPin = {}; byFloor[floorIndex] = byPin end
-  byPin[pinKey] = { x = x, y = y }
-end
-
-local function OnPinDragStart(self)
-  if not PinsUnlocked() or not self._pinKey then return end
-  self._pinDragging = true
-  self._pinDragged = false
-  local cx, cy = self:GetCenter()
-  self._pinStartX, self._pinStartY = cx, cy
-  if GameTooltip then GameTooltip:Hide() end
-  self:StartMoving()
-end
-
-local function OnPinDragStop(self)
-  self:StopMovingOrSizing()
-  if not self._pinDragging then return end
-  self._pinDragging = nil
-  local canvas = self:GetParent()
-  if not (canvas and self._pinKey) then return end
-  local cw, ch = canvas:GetWidth(), canvas:GetHeight()
-  local pcx, pcy = self:GetCenter()
-  local left, top = canvas:GetLeft(), canvas:GetTop()
-  if not (cw and ch and cw > 0 and ch > 0 and pcx and pcy and left and top) then return end
-  local nx = math.max(0, math.min(1, (pcx - left) / cw))
-  local ny = math.max(0, math.min(1, (top - pcy) / ch))
-  if self._pinStartX and (math.abs(pcx - self._pinStartX) > 2 or math.abs(pcy - self._pinStartY) > 2) then
-    self._pinDragged = true
-  end
-  SetPinOverride(self._pinDungeonId, self._pinFloor, self._pinKey, nx, ny)
-  self:ClearAllPoints()
-  self:SetPoint("CENTER", canvas, "TOPLEFT", nx * cw, -ny * ch)
-end
+local tileColX, tileRowY = {}, {}
+local roomById = {}
 
 local function ConfigureTile(tex, mapMask)
   if not tex then return end
@@ -327,14 +265,13 @@ local function RenderBlizzTiles(mapCanvas, mapMask, tileSource, cw, ch)
     return false
   end
 
-  local colX = {}
   for c = 0, cols do
-    colX[c] = (c == cols) and cw or ((c * tw / lw) * cw)
+    tileColX[c] = (c == cols) and cw or ((c * tw / lw) * cw)
   end
-  local rowY = {}
   for r = 0, rows do
-    rowY[r] = (r == rows) and ch or ((r * th / lh) * ch)
+    tileRowY[r] = (r == rows) and ch or ((r * th / lh) * ch)
   end
+  local colX, rowY = tileColX, tileRowY
 
   for r = 0, rows - 1 do
     for c = 0, cols - 1 do
@@ -504,6 +441,15 @@ local function DrawGrid(mapCanvas, cw, ch)
   end
 end
 
+local function ConfigureLinkLine(l, mapCanvas, x1, y1, x2, y2)
+  l:SetColorTexture(0.20, 0.12, 0.05, 0.88)
+  l:SetThickness(3)
+  l:ClearAllPoints()
+  l:SetStartPoint("TOPLEFT", mapCanvas, x1, -y1)
+  l:SetEndPoint("TOPLEFT", mapCanvas, x2, -y2)
+  l:Show()
+end
+
 local function DrawLink(mapCanvas, x1, y1, x2, y2, usedLine, usedFb)
   if mapCanvas.CreateLine then
     local l = linkPool[usedLine + 1]
@@ -515,14 +461,7 @@ local function DrawLink(mapCanvas, x1, y1, x2, y2, usedLine, usedFb)
       end
     end
     if l then
-      local okCfg = pcall(function()
-        l:SetColorTexture(0.20, 0.12, 0.05, 0.88)
-        l:SetThickness(3)
-        l:ClearAllPoints()
-        l:SetStartPoint("TOPLEFT", mapCanvas, x1, -y1)
-        l:SetEndPoint("TOPLEFT", mapCanvas, x2, -y2)
-        l:Show()
-      end)
+      local okCfg = pcall(ConfigureLinkLine, l, mapCanvas, x1, y1, x2, y2)
       if okCfg then
         return usedLine + 1, usedFb
       end
@@ -586,13 +525,6 @@ local function EnsureRoomFrame(mapCanvas, idx)
     end
   end)
 
-  rf.glow = rf:CreateTexture(nil, "BACKGROUND", nil, 0)
-  rf.glow:SetTexture(GLOW_TEX)
-  rf.glow:SetVertexColor(0.95, 0.62, 0.18, 0.6)
-  rf.glow:SetPoint("TOPLEFT", -18, 18)
-  rf.glow:SetPoint("BOTTOMRIGHT", 18, -18)
-  rf.glow:Hide()
-
   rf.fill = rf:CreateTexture(nil, "BACKGROUND", nil, 2)
   rf.fill:SetAllPoints()
   rf.fill:SetColorTexture(0.64, 0.52, 0.31, 0.90)
@@ -645,10 +577,6 @@ local function EnsureEntranceBtn(mapCanvas, idx)
   eb:SetSize(20, 20)
   eb:SetFrameLevel(mapCanvas:GetFrameLevel() + 10)
   eb:RegisterForClicks("LeftButtonUp")
-  eb:SetMovable(true)
-  eb:RegisterForDrag("LeftButton")
-  eb:SetScript("OnDragStart", OnPinDragStart)
-  eb:SetScript("OnDragStop", OnPinDragStop)
 
   eb.shadow = eb:CreateTexture(nil, "BACKGROUND")
   eb.shadow:SetSize(28, 28)
@@ -680,10 +608,6 @@ local function EnsureEntranceBtn(mapCanvas, idx)
   eb.hl:Hide()
 
   eb:SetScript("OnClick", function(self)
-    if self._pinDragged then
-      self._pinDragged = false
-      return
-    end
     if self.targetFloor and callbacks and callbacks.onSelectFloor then
       callbacks.onSelectFloor(self.targetFloor)
     end
@@ -697,9 +621,6 @@ local function EnsureEntranceBtn(mapCanvas, idx)
       GameTooltip:SetText(self.entLabel, 0.96, 0.84, 0.45)
       if self.targetFloor then
         GameTooltip:AddLine("Click to switch to floor " .. tostring(self.targetFloor) .. ".", 0.9, 0.9, 0.9)
-      end
-      if PinsUnlocked() then
-        GameTooltip:AddLine("Pins unlocked: drag to reposition.", 0.65, 0.85, 1.0)
       end
       GameTooltip:Show()
     end
@@ -720,10 +641,6 @@ local function EnsureBossBtn(mapCanvas, idx)
   bb:SetSize(18, 18)
   bb:SetFrameLevel(mapCanvas:GetFrameLevel() + 14)
   bb:RegisterForClicks("LeftButtonUp")
-  bb:SetMovable(true)
-  bb:RegisterForDrag("LeftButton")
-  bb:SetScript("OnDragStart", OnPinDragStart)
-  bb:SetScript("OnDragStop", OnPinDragStop)
 
   bb.ring = bb:CreateTexture(nil, "BACKGROUND")
   bb.ring:SetAllPoints()
@@ -750,10 +667,6 @@ local function EnsureBossBtn(mapCanvas, idx)
   bb.check:Hide()
 
   bb:SetScript("OnClick", function(self)
-    if self._pinDragged then
-      self._pinDragged = false
-      return
-    end
     if IsAltKeyDown and IsAltKeyDown() and self.bossName and callbacks and callbacks.onToggleBoss then
       callbacks.onToggleBoss(self.bossName)
     end
@@ -774,9 +687,6 @@ local function EnsureBossBtn(mapCanvas, idx)
         GameTooltip:AddLine("Defeated  (Alt+Left-click to mark alive)", 0.45, 0.92, 0.55)
       else
         GameTooltip:AddLine("Alive  (Alt+Left-click to mark defeated)", 0.85, 0.65, 0.62)
-      end
-      if PinsUnlocked() then
-        GameTooltip:AddLine("Pins unlocked: drag to reposition.", 0.65, 0.85, 1.0)
       end
       GameTooltip:Show()
     end
@@ -819,7 +729,9 @@ function DR:Render(mapCanvas, mapMask, dungeon, floorIndex, state, cbs)
     artTex:Hide()
     hasArt = RenderBlizzTiles(mapCanvas, mapMask, tileSource, cw, ch)
   elseif floor.hasTexture and floor.texture then
-    artTex:SetTexture(floor.texture)
+    if not pcall(artTex.SetTexture, artTex, floor.texture, "CLAMP", "CLAMP", "TRILINEAR") then
+      artTex:SetTexture(floor.texture)
+    end
     artTex:Show()
     hasArt = true
   else
@@ -832,7 +744,7 @@ function DR:Render(mapCanvas, mapMask, dungeon, floorIndex, state, cbs)
 
   -- Corridors (only on schematic mode)
   if not hasArt and floor.links then
-    local roomById = {}
+    wipe(roomById)
     if floor.rooms then
       for _, room in ipairs(floor.rooms) do
         roomById[room.id] = room
@@ -870,7 +782,6 @@ function DR:Render(mapCanvas, mapMask, dungeon, floorIndex, state, cbs)
         SetBorderColor(rf, 0.20, 0.12, 0.05, 0.96)
         rf.label:SetTextColor(0.10, 0.05, 0.02)
       end
-      rf.glow:Hide()
       rf:Show()
     end
   end
@@ -879,26 +790,15 @@ function DR:Render(mapCanvas, mapMask, dungeon, floorIndex, state, cbs)
   if showBosses and floor.entrances then
     local portalSize = math.max(22, math.min(40, math.floor(cw * 0.042)))
     local gateSize = math.max(18, math.min(26, math.floor(cw * 0.032)))
-    local entSeen = {}
     for i, ent in ipairs(floor.entrances) do
       local eb = EnsureEntranceBtn(mapCanvas, i)
       local lblLow = type(ent.label) == "string" and ent.label:lower() or ""
       local isPortal = (not ent.targetFloor and not lblLow:find("exit", 1, true))
       eb.entLabel = ent.label
       eb.targetFloor = ent.targetFloor
-      local baseKey = "e:" .. (ent.label or ("entrance " .. i))
-      local seenN = (entSeen[baseKey] or 0) + 1
-      entSeen[baseKey] = seenN
-      eb._pinKey = seenN > 1 and (baseKey .. "#" .. seenN) or baseKey
-      eb._pinDungeonId = dungeon.id
-      eb._pinFloor = fIdx
-      eb._pinDragged = false
-      local ov = GetPinOverride(dungeon.id, fIdx, eb._pinKey)
-      local ex, ey = ent.x, ent.y
-      if ov then ex, ey = ov.x, ov.y end
       ApplyEntranceIcon(eb, dungeon, ent, isPortal and portalSize or gateSize)
       eb:ClearAllPoints()
-      eb:SetPoint("CENTER", mapCanvas, "TOPLEFT", ex * cw, -ey * ch)
+      eb:SetPoint("CENTER", mapCanvas, "TOPLEFT", ent.x * cw, -ent.y * ch)
       eb:Show()
     end
   end
@@ -906,20 +806,10 @@ function DR:Render(mapCanvas, mapMask, dungeon, floorIndex, state, cbs)
   -- Boss markers
   if showBosses and floor.bosses then
     local bSize = math.max(15, math.min(20, math.floor(cw * 0.032)))
-    local bossSeen = {}
     for i, boss in ipairs(floor.bosses) do
       local bb = EnsureBossBtn(mapCanvas, i)
       local killed = boss.name and bossKills[boss.name:lower()] == true
-      local baseKey = "b:" .. (boss.name or ("boss " .. tostring(boss.num or i)))
-      local seenN = (bossSeen[baseKey] or 0) + 1
-      bossSeen[baseKey] = seenN
-      bb._pinKey = seenN > 1 and (baseKey .. "#" .. seenN) or baseKey
-      bb._pinDungeonId = dungeon.id
-      bb._pinFloor = fIdx
-      bb._pinDragged = false
-      local pinOv = GetPinOverride(dungeon.id, fIdx, bb._pinKey)
       local pinX, pinY = boss.x, boss.y
-      if pinOv then pinX, pinY = pinOv.x, pinOv.y end
       bb:SetSize(bSize, bSize)
       bb.fill:SetSize(bSize - 4, bSize - 4)
       bb.bossNum = boss.num

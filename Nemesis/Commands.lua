@@ -19,6 +19,12 @@ local function TakeName(rest)
   return name, after or ""
 end
 
+local function CleanSingleName(rest)
+  local s = ns.Trim(rest or "")
+  if s == "" then return nil end
+  return ns.Trim(s:match('^"([^"]+)"$') or s)
+end
+
 local function Resolve(text)
   if not text or text == "" then
     ns.Print(L["Name required."])
@@ -95,7 +101,7 @@ function Commands:Add(text)
     return
   end
   local info = { name = name, realm = realm and ns.Trim(realm) or nil }
-  local existing = ns.Ledger:FindByName(text)
+  local existing = ns.Ledger:FindByName(ns.DisplayName(info))
   if #existing > 0 then
     ns.Print(string.format(L["%s is already in your ledger."], ns.DisplayName(existing[1])))
     return
@@ -113,7 +119,7 @@ local function Help()
     "/nemesis show | hide | list | settings",
     "/nemesis nearby - known enemies the game is showing you",
     "/nemesis target - add/show your current target",
-    "/nemesis add <Name-Realm>   (quote names with spaces)",
+    "/nemesis add <Name-Realm>",
     "/nemesis remove <name>",
     "/nemesis note <name> <text>",
     "/nemesis pin <name>",
@@ -184,12 +190,12 @@ local handlers = {
     if rec then ns.Main:Show(rec.key) else Commands:AddTarget() end
   end,
   add = function(rest)
-    local name = TakeName(rest)
+    local name = CleanSingleName(rest)
     if not name then ns.Print(L["Usage: /nemesis add <Name-Realm>"]) return end
     Commands:Add(name)
   end,
   remove = function(rest)
-    local rec = Resolve((TakeName(rest)))
+    local rec = Resolve(CleanSingleName(rest))
     if rec and ns.Ledger:Remove(rec.key) then
       ns.Print(string.format(L["%s removed from your ledger."], ns.DisplayName(rec)))
     end
@@ -203,7 +209,7 @@ local handlers = {
     end
   end,
   pin = function(rest)
-    local rec = Resolve((TakeName(rest)))
+    local rec = Resolve(CleanSingleName(rest))
     if rec then
       ns.Rivalry:TogglePin(rec)
       ns.Print(string.format(rec.pinned and L["%s pinned."] or L["%s unpinned."], ns.DisplayName(rec)))
@@ -224,7 +230,7 @@ local handlers = {
     ns.Alerts:Prompt(candidates, { at = ns.Now(), zone = ns.CurrentZone() })
   end,
   testdeath = function(rest)
-    local name = TakeName(rest)
+    local name = CleanSingleName(rest)
     if not name then ns.Print(L["Usage: /nemesis testdeath <name>"]) return end
     ns.Rivalry:RecordDeath({ name = name, synthetic = true }, C.CONFIDENCE.CONFIRMED)
     ns.Print(L["Synthetic test death recorded (marked [TEST]; purge with /nemesis debug purge)."])

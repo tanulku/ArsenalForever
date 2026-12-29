@@ -76,8 +76,10 @@ local URGENT_TITLE = { 1.00, 0.35, 0.15 }
 local ADVISORY_BORDER = { 0.85, 0.68, 0.25, 1 }
 local ADVISORY_HOVER = { 1.00, 0.85, 0.45, 1 }
 local ADVISORY_TITLE = { 0.96, 0.84, 0.45 }
-local BG_URGENT = { lo = { 0.145, 0.070, 0.055, 0.92 }, hi = { 0.045, 0.030, 0.030, 0.92 } }
-local BG_ADVISORY = { lo = { 0.125, 0.105, 0.060, 0.92 }, hi = { 0.045, 0.040, 0.030, 0.92 } }
+local BG_URGENT_LO = CreateColor(0.145, 0.070, 0.055, 0.92)
+local BG_URGENT_HI = CreateColor(0.045, 0.030, 0.030, 0.92)
+local BG_ADVISORY_LO = CreateColor(0.125, 0.105, 0.060, 0.92)
+local BG_ADVISORY_HI = CreateColor(0.045, 0.040, 0.030, 0.92)
 local WARN_HOLD, WARN_FADE = 2.2, 0.8
 local WARN_COOLDOWN = 15
 local MAX_RETRIES = 3
@@ -111,10 +113,6 @@ local growlName, biteName, clawName = "Growl", "Bite", "Claw"
 local growlLower, biteLower, clawLower = "growl", "bite", "claw"
 local dismissName, eyesName = "Dismiss Pet", "Eyes of the Beast"
 
-local BG_URGENT_LO = CreateColor(unpack(BG_URGENT.lo))
-local BG_URGENT_HI = CreateColor(unpack(BG_URGENT.hi))
-local BG_ADVISORY_LO = CreateColor(unpack(BG_ADVISORY.lo))
-local BG_ADVISORY_HI = CreateColor(unpack(BG_ADVISORY.hi))
 local spellNamesReady = false
 
 local function RefreshSpellNames(force)
@@ -246,7 +244,7 @@ local fixBg = fixBtn:CreateTexture(nil, "BACKGROUND")
 fixBg:SetPoint("TOPLEFT", 1, -1)
 fixBg:SetPoint("BOTTOMRIGHT", -1, 1)
 fixBg:SetColorTexture(1, 1, 1, 1)
-fixBg:SetGradient("HORIZONTAL", CreateColor(unpack(BG_URGENT.lo)), CreateColor(unpack(BG_URGENT.hi)))
+fixBg:SetGradient("HORIZONTAL", BG_URGENT_LO, BG_URGENT_HI)
 
 for _, side in ipairs({ "TOP", "BOTTOM" }) do
   local line = fixBtn:CreateTexture(nil, "BORDER")
@@ -305,7 +303,7 @@ local warnBg = warnBanner:CreateTexture(nil, "BACKGROUND")
 warnBg:SetPoint("TOPLEFT", 1, -1)
 warnBg:SetPoint("BOTTOMRIGHT", -1, 1)
 warnBg:SetColorTexture(1, 1, 1, 1)
-warnBg:SetGradient("HORIZONTAL", CreateColor(unpack(BG_URGENT.lo)), CreateColor(unpack(BG_URGENT.hi)))
+warnBg:SetGradient("HORIZONTAL", BG_URGENT_LO, BG_URGENT_HI)
 
 for _, side in ipairs({ "TOP", "BOTTOM" }) do
   local line = warnBanner:CreateTexture(nil, "BORDER")
@@ -388,13 +386,11 @@ local BIND_ACTIONS = {
 }
 
 local bindOwner = CreateFrame("Frame", "ArsenalForeverPetBindOwner", UIParent)
-local bindButtons = {}
 for _, def in ipairs(BIND_ACTIONS) do
   local b = CreateFrame("Button", def.btnName, UIParent, "SecureActionButtonTemplate")
   b:RegisterForClicks("AnyDown", "AnyUp")
   b:SetAttribute("type", "macro")
   b:SetAttribute("macrotext", def.macro)
-  bindButtons[def.key] = b
 end
 
 local function NormalizeKey(key)
@@ -418,12 +414,23 @@ function H:FormatKey(key)
 end
 
 local bindingsDirty = false
+local lastBindSig
+local function CurrentBindSig()
+  local db = ns.db
+  return table.concat({
+    NormalizeKey(db and db.hunterKeyDefensive),
+    NormalizeKey(db and db.hunterKeyRecall),
+    NormalizeKey(db and db.hunterKeyAttack),
+    NormalizeKey(db and db.hunterKeyMove),
+  }, ":")
+end
 local function ApplyBindings()
   if InCombatLockdown() then
     bindingsDirty = true
     return false
   end
   bindingsDirty = false
+  lastBindSig = CurrentBindSig()
   if ClearOverrideBindings then
     pcall(ClearOverrideBindings, bindOwner)
   end
@@ -552,7 +559,7 @@ local dBg = dungeonBar:CreateTexture(nil, "BACKGROUND")
 dBg:SetPoint("TOPLEFT", 1, -1)
 dBg:SetPoint("BOTTOMRIGHT", -1, 1)
 dBg:SetColorTexture(1, 1, 1, 1)
-dBg:SetGradient("HORIZONTAL", CreateColor(unpack(BG_ADVISORY.lo)), CreateColor(unpack(BG_ADVISORY.hi)))
+dBg:SetGradient("HORIZONTAL", BG_ADVISORY_LO, BG_ADVISORY_HI)
 
 for _, side in ipairs({ "TOP", "BOTTOM" }) do
   local line = dungeonBar:CreateTexture(nil, "BORDER")
@@ -1016,7 +1023,8 @@ end)
 -- Events (registered only while at least one Hunter option is enabled)
 ---------------------------------------------------------------------------
 local pendingDisableCleanup = false
-local lastHunterSig, lastHunterScale
+local scalePending = false
+local lastGrowlSig, lastDungeonSig, lastHunterScale
 local events = CreateFrame("Frame")
 events:SetScript("OnEvent", function(_, event)
   if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
@@ -1037,6 +1045,14 @@ events:SetScript("OnEvent", function(_, event)
   elseif event == "PLAYER_REGEN_ENABLED" then
     pendingPostCombat = false
     dungeonBar:SetAlpha(1)
+    if scalePending and ns.db then
+      local s = ns.db.scale or 1
+      scalePending = false
+      lastHunterScale = s
+      fixBtn:SetScale(s)
+      dungeonBar:SetScale(s)
+      ApplyDungeonBarPos()
+    end
     if bindingsDirty then ApplyBindings() end
     if pendingDisableCleanup and not AnyFeatureEnabled() then
       pendingDisableCleanup = false
@@ -1044,7 +1060,7 @@ events:SetScript("OnEvent", function(_, event)
       syncBtn:SetAttribute("macrotext", "")
       if not dungeonPreviewActive then dungeonBar:Hide() end
     end
-    if not AnyFeatureEnabled() and not bindingsDirty and not pendingDisableCleanup then
+    if not AnyFeatureEnabled() and not bindingsDirty and not pendingDisableCleanup and not scalePending then
       events:UnregisterEvent("PLAYER_REGEN_ENABLED")
       return
     end
@@ -1062,40 +1078,51 @@ end)
 function H:ApplySettings()
   local db = ns.db
   local s = (db and db.scale) or 1
-  local sig = table.concat({
+  local growlSig = table.concat({
     tostring(db and db.hunterGrowlOffPvP and true or false),
     tostring(db and db.hunterGrowlOffInstance and true or false),
     tostring(db and db.hunterGrowlOnWorld and true or false),
     tostring(db and db.hunterBiteClawPvP and true or false),
     tostring(db and db.hunterGrowlWarn and true or false),
+  }, ":")
+  local dungeonSig = table.concat({
     tostring(db and db.hunterTrainWarn and true or false),
     tostring(db and db.hunterDungeonHelper and true or false),
-    NormalizeKey(db and db.hunterKeyDefensive),
-    NormalizeKey(db and db.hunterKeyRecall),
-    NormalizeKey(db and db.hunterKeyAttack),
-    NormalizeKey(db and db.hunterKeyMove),
   }, ":")
+  local bindSig = CurrentBindSig()
 
-  if s ~= lastHunterScale then
-    lastHunterScale = s
+  if s ~= lastHunterScale or scalePending then
     warnBanner:SetScale(s)
     if not InCombatLockdown() then
+      scalePending = false
+      lastHunterScale = s
       fixBtn:SetScale(s)
       dungeonBar:SetScale(s)
       ApplyDungeonBarPos()
+    else
+      scalePending = true
+      pcall(events.RegisterEvent, events, "PLAYER_REGEN_ENABLED")
     end
   end
 
-  if sig == lastHunterSig then
+  local growlChanged = (growlSig ~= lastGrowlSig)
+  local dungeonChanged = (dungeonSig ~= lastDungeonSig)
+  local bindChanged = (bindSig ~= lastBindSig)
+  if not (growlChanged or dungeonChanged or bindChanged) then
     return
   end
-  lastHunterSig = sig
+  lastGrowlSig = growlSig
+  lastDungeonSig = dungeonSig
 
-  dismissedZone = nil
-  dismissedPetKey = nil
-  dismissedDungeonZone = nil
-  dismissedDungeonPetKey = nil
-  pendingPostCombat = false
+  if growlChanged then
+    dismissedZone = nil
+    dismissedPetKey = nil
+    pendingPostCombat = false
+  end
+  if dungeonChanged then
+    dismissedDungeonZone = nil
+    dismissedDungeonPetKey = nil
+  end
 
   events:UnregisterAllEvents()
   if syncTimer then
@@ -1105,7 +1132,7 @@ function H:ApplySettings()
 
   if not AnyFeatureEnabled() then
     warnBanner:Hide()
-    ApplyBindings()
+    if bindChanged or bindingsDirty then ApplyBindings() end
     if not InCombatLockdown() then
       pendingDisableCleanup = false
       fixBtn:Hide()
@@ -1114,7 +1141,7 @@ function H:ApplySettings()
     else
       pendingDisableCleanup = true
     end
-    if bindingsDirty or pendingDisableCleanup then
+    if bindingsDirty or pendingDisableCleanup or scalePending then
       pcall(events.RegisterEvent, events, "PLAYER_REGEN_ENABLED")
     end
     NotifyUI()
@@ -1126,7 +1153,7 @@ function H:ApplySettings()
     dungeonBar:Hide()
   end
 
-  ApplyBindings()
+  if bindChanged or bindingsDirty then ApplyBindings() end
 
   for _, ev in ipairs({
     "PLAYER_ENTERING_WORLD",

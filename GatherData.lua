@@ -297,24 +297,51 @@ end
 ---------------------------------------------------------------------------
 -- Difficulty Coloring & Filtering
 ---------------------------------------------------------------------------
+local diffLabelCache = {}
+local function DifficultyLabel(tier, req)
+  local byReq = diffLabelCache[tier]
+  if not byReq then
+    byReq = {}
+    diffLabelCache[tier] = byReq
+  end
+  local label = byReq[req]
+  if not label then
+    if tier == "unlearned" then
+      label = "Req " .. tostring(req)
+    elseif tier == "red" then
+      label = "Req " .. tostring(req) .. " (Too High)"
+    elseif tier == "orange" then
+      label = "Req " .. tostring(req) .. " (Orange)"
+    elseif tier == "yellow" then
+      label = "Req " .. tostring(req) .. " (Yellow)"
+    elseif tier == "green" then
+      label = "Req " .. tostring(req) .. " (Green)"
+    else
+      label = "Req " .. tostring(req) .. " (Grey)"
+    end
+    byReq[req] = label
+  end
+  return label
+end
+
 function GD:NodeDifficulty(meta, playerSkill)
   if not meta or meta.req == nil then
     return "unknown", 0.91, 0.77, 0.36, "Custom / Uncatalogued"
   end
   local req = meta.req
   if type(playerSkill) ~= "number" then
-    return "unlearned", 0.91, 0.77, 0.36, "Req " .. tostring(req)
+    return "unlearned", 0.91, 0.77, 0.36, DifficultyLabel("unlearned", req)
   end
   if playerSkill < req then
-    return "red", 0.88, 0.22, 0.20, "Req " .. tostring(req) .. " (Too High)"
+    return "red", 0.88, 0.22, 0.20, DifficultyLabel("red", req)
   elseif playerSkill < (meta.yellow or (req + 25)) then
-    return "orange", 1.00, 0.50, 0.12, "Req " .. tostring(req) .. " (Orange)"
+    return "orange", 1.00, 0.50, 0.12, DifficultyLabel("orange", req)
   elseif playerSkill < (meta.green or (req + 50)) then
-    return "yellow", 0.95, 0.82, 0.20, "Req " .. tostring(req) .. " (Yellow)"
+    return "yellow", 0.95, 0.82, 0.20, DifficultyLabel("yellow", req)
   elseif playerSkill < (meta.grey or (req + 100)) then
-    return "green", 0.28, 0.82, 0.35, "Req " .. tostring(req) .. " (Green)"
+    return "green", 0.28, 0.82, 0.35, DifficultyLabel("green", req)
   else
-    return "grey", 0.58, 0.58, 0.58, "Req " .. tostring(req) .. " (Grey)"
+    return "grey", 0.58, 0.58, 0.58, DifficultyLabel("grey", req)
   end
 end
 
@@ -324,42 +351,6 @@ local function IsNodeHidden(cfg, name)
   if h[name] then return true end
   local n = Normalize(name)
   return n ~= name and h[n] == true
-end
-
-function GD:ShouldShowNode(entry, db, skills)
-  if not entry then return false end
-  local cfg = db or {}
-  local t = entry.type
-  if t == "mining" then
-    if cfg.gatherShowMining == false then return false end
-  elseif t == "herb" then
-    if cfg.gatherShowHerbs == false then return false end
-  else
-    return false
-  end
-  if IsNodeHidden(cfg, entry.name) then return false end
-
-  local sk = skills or {}
-  local pSkill = sk[t]
-
-  local meta = self:LookupNode(entry.name, t, entry.req)
-  local filt = cfg.gatherSkillFilter or "all"
-  if filt == "all" then
-    local minSkill = tonumber(cfg.gatherMinSkill) or 0
-    local maxSkill = tonumber(cfg.gatherMaxSkill) or 350
-    if meta.req ~= nil and (meta.req < minSkill or meta.req > maxSkill) then
-      return false
-    end
-  end
-
-  local tier, r, g, b, label = self:NodeDifficulty(meta, pSkill)
-  if filt == "gatherable" and tier == "red" then
-    return false
-  elseif filt == "skillup" and (tier == "red" or tier == "grey") then
-    return false
-  end
-
-  return true, meta, tier, r, g, b, label
 end
 
 ---------------------------------------------------------------------------
@@ -411,6 +402,26 @@ local function BuildMapSkillIndex(mapKey, bucket)
   return idx
 end
 
+local renderOut = {}
+local renderItemPool = {}
+
+local function PushRenderItem(count, idx, entry, meta, tier, r, g, bCol, label)
+  local item = renderItemPool[count]
+  if not item then
+    item = {}
+    renderItemPool[count] = item
+  end
+  item.idx = idx
+  item.entry = entry
+  item.meta = meta
+  item.tier = tier
+  item.r = r
+  item.g = g
+  item.b = bCol
+  item.label = label
+  renderOut[count] = item
+end
+
 -- Returns only the nodes matching active type, profession, difficulty, and
 -- min/max skill range by scanning only overlapping 25-point skill bands.
 function GD:GetNodesForRender(mapKey, db, skills)
@@ -428,7 +439,8 @@ function GD:GetNodesForRender(mapKey, db, skills)
   local userMax = tonumber(cfg.gatherMaxSkill) or 350
   local filt = cfg.gatherSkillFilter or "all"
 
-  local out = {}
+  wipe(renderOut)
+  local outCount = 0
   local scanned = 0
 
   for _, t in ipairs(NODE_TYPES) do
@@ -470,16 +482,8 @@ function GD:GetNodesForRender(mapKey, db, skills)
                   pass = false
                 end
                 if pass then
-                  out[#out + 1] = {
-                    idx = rec.idx,
-                    entry = rec.entry,
-                    meta = rec.meta,
-                    tier = tier,
-                    r = r,
-                    g = g,
-                    b = bCol,
-                    label = label,
-                  }
+                  outCount = outCount + 1
+                  PushRenderItem(outCount, rec.idx, rec.entry, rec.meta, tier, r, g, bCol, label)
                 end
               end
             end
@@ -492,22 +496,14 @@ function GD:GetNodesForRender(mapKey, db, skills)
         if not IsNodeHidden(cfg, rec.entry.name) then
           scanned = scanned + 1
           local tier, r, g, bCol, label = self:NodeDifficulty(rec.meta, pSkill)
-          out[#out + 1] = {
-            idx = rec.idx,
-            entry = rec.entry,
-            meta = rec.meta,
-            tier = tier,
-            r = r,
-            g = g,
-            b = bCol,
-            label = label,
-          }
+          outCount = outCount + 1
+          PushRenderItem(outCount, rec.idx, rec.entry, rec.meta, tier, r, g, bCol, label)
         end
       end
     end
   end
 
-  return out, idx.total, scanned
+  return renderOut, idx.total, scanned
 end
 
 local function EnsureStore()

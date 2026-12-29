@@ -60,12 +60,11 @@ ns.DEFAULTS = {
   aggroOpacity = 0.70,        -- max opacity for aggro screen-edge glow / proximity bar (0.20-1.00, step 0.10)
   aggroStyle = "vignette",    -- "vignette", "frame", "bar", "both", or "framebar" (Aggro.lua)
   fastLoot = false,       -- take everything from a corpse at once (Loot.lua)
-  mountSwap = true,       -- wear the mount trinkets picked in the Extra tab while mounted (MountSwap.lua)
+  mountSwap = true,       -- wear the mount trinkets picked in the World tab while mounted (MountSwap.lua)
   mountSwapTarget = true, -- put your own trinkets back when you target an enemy while mounted
   itemLock = true,        -- Alt+Right-click locks bag items against selling and destroying (ItemLock.lua)
   restockEnabled = false, -- show vendor confirmation popup to restock supplies (Restock.lua)
   restockBestAmmo = true, -- buy the best usable Arrows/Bullets this vendor sells for the equipped ranged weapon
-  restockAmmoTarget = 1600, -- target count for Best Usable Ammo (200-4800, step 200)
   world = true,           -- a crystal on a useful object near you (World.lua)
   worldSound = false,     -- a ping when the crystal lands on an object
   worldPingAgain = 2,     -- s; the same object pings again only after this long
@@ -77,7 +76,6 @@ ns.DEFAULTS = {
   autoOpenDungeon = false,      -- opt-in auto-open floating map on entering a dungeon/raid (0% CPU when off)
   dungeonShowBosses = true,     -- show numbered boss, rare boss, and entrance markers on dungeon maps
   dungeonTrackBossKills = true, -- auto-check defeated bosses on BOSS_KILL / ENCOUNTER_END / saved lockouts
-  dungeonPinsUnlocked = false,  -- unlock dungeon boss/rare/entrance pins so they can be dragged
   gatherShowMining = true,      -- show saved Mining nodes on world & cave maps
   gatherShowHerbs = true,       -- show saved Herbalism nodes on world & cave maps
   gatherRecordNodes = true,     -- auto-record nodes when mining or gathering herbs (event-only)
@@ -156,9 +154,10 @@ function ns:SetUnlocked(on)
   else
     anchor:SetBackdrop(nil)
   end
-  ns.CastBar:SetUnlocked(on)
+  if ns.CastBar then ns.CastBar:SetUnlocked(on) end
   if ns.Immunity then ns.Immunity:SetUnlocked(on) end
   if ns.Aggro then ns.Aggro:SetUnlocked(on) end
+  if ns.Options and ns.Options.RefreshUnlock then ns.Options:RefreshUnlock() end
   Print(on and "indicator unlocked: drag it, then /af lock (or Shift+Left-click the minimap button)."
     or "indicator locked.")
 end
@@ -170,32 +169,49 @@ end
 function ns:ResetPosition()
   ns.db.pos = nil
   ApplyPosition()
-  ns.CastBar:ResetPosition()
+  if ns.CastBar then ns.CastBar:ResetPosition() end
   if ns.Immunity then ns.Immunity:ResetPosition() end
   if ns.Aggro then ns.Aggro:ResetPosition() end
   Print("indicator, cast bar, immunity icon, and aggro bar reset to their default positions.")
 end
 
-function ns:ApplySettings()
-  local s = ns.db.scale
-  anchor:SetSize(160 * s, 28 * s)
-  ns.Display:ApplySettings()
-  ns.CastBar:ApplySettings()
-  ns.KillingBlow:ApplySettings()
-  if ns.Immunity then ns.Immunity:ApplySettings() end
-  if ns.Execute then ns.Execute:ApplySettings() end
-  if ns.Aggro then ns.Aggro:ApplySettings() end
-  ns.Minimap:Init()
-  ns.MountSwap:Update()
-  ns.ItemLock:Refresh()
-  if ns.Loot then ns.Loot:ApplySettings() end
-  if ns.Restock then ns.Restock:ApplySettings() end
-  ns.World:Apply()
-  if ns.WorldMap then ns.WorldMap:ApplySettings() end
-  if ns.Torch then ns.Torch:ApplySettings() end
-  if ns.TrackSwap then ns.TrackSwap:ApplySettings() end
-  if ns.Hunter then ns.Hunter:ApplySettings() end
-  if ns.Nemesis then ns.Nemesis:SetEnabled(ns.db.nemesisEnabled) end
+function ns:ApplySettings(scope)
+  local all = (scope == nil)
+  local wantScale = all or scope == "scale"
+  local wantCombat = all or scope == "combat"
+  local wantWorld = all or scope == "world"
+  local wantMaps = all or scope == "maps"
+  local wantItems = all or scope == "items"
+  local wantHunter = all or scope == "hunter"
+  local wantNemesis = all or scope == "nemesis"
+  local wantMinimap = all or scope == "minimap"
+  if wantScale then
+    local s = ns.db.scale
+    anchor:SetSize(160 * s, 28 * s)
+  end
+  if wantCombat or wantScale then
+    if ns.Display then ns.Display:ApplySettings() end
+    if ns.CastBar then ns.CastBar:ApplySettings() end
+    if ns.KillingBlow then ns.KillingBlow:ApplySettings() end
+    if ns.Immunity then ns.Immunity:ApplySettings() end
+  end
+  if wantCombat and ns.Execute then ns.Execute:ApplySettings() end
+  if (wantWorld or wantScale) and ns.Aggro then ns.Aggro:ApplySettings() end
+  if wantMinimap and ns.Minimap then ns.Minimap:Init() end
+  if wantWorld then
+    if ns.World then ns.World:Apply() end
+    if ns.TrackSwap then ns.TrackSwap:ApplySettings() end
+    if ns.MountSwap then ns.MountSwap:Update() end
+  end
+  if wantMaps and ns.WorldMap then ns.WorldMap:ApplySettings() end
+  if wantItems then
+    if ns.Loot then ns.Loot:ApplySettings() end
+    if ns.ItemLock then ns.ItemLock:Refresh() end
+    if ns.Restock then ns.Restock:ApplySettings() end
+  end
+  if (wantItems or wantScale) and ns.Torch then ns.Torch:ApplySettings() end
+  if (wantHunter or wantScale) and ns.Hunter then ns.Hunter:ApplySettings() end
+  if wantNemesis and ns.Nemesis then ns.Nemesis:SetEnabled(ns.db.nemesisEnabled) end
 end
 
 ---------------------------------------------------------------------------
@@ -238,37 +254,6 @@ local function RegisterSettings()
     if ns.WorldMap then ns.WorldMap:Toggle() end
   end)
 
-  local kill = CreateFrame("CheckButton", nil, canvas, "UICheckButtonTemplate")
-  kill:SetSize(26, 26)
-  kill:SetPoint("TOPLEFT", open, "BOTTOMLEFT", -2, -16)
-  local killLabel = kill:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  killLabel:SetPoint("LEFT", kill, "RIGHT", 2, 0)
-  killLabel:SetText("Killing blow alert (banner when you kill an enemy player)")
-  kill:SetScript("OnClick", function(self)
-    ns.db.killAlert = self:GetChecked() and true or false
-    ns:ApplySettings()
-  end)
-
-  local sound = CreateFrame("CheckButton", nil, canvas, "UICheckButtonTemplate")
-  sound:SetSize(26, 26)
-  sound:SetPoint("TOPLEFT", kill, "BOTTOMLEFT", 0, -2)
-  local soundLabel = sound:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  soundLabel:SetPoint("LEFT", sound, "RIGHT", 2, 0)
-  soundLabel:SetText("Play a bell with the alert")
-  sound:SetScript("OnClick", function(self)
-    ns.db.killSound = self:GetChecked() and true or false
-  end)
-
-  local test = CreateFrame("Button", nil, canvas, "UIPanelButtonTemplate")
-  test:SetSize(80, 22)
-  test:SetPoint("TOPLEFT", sound, "BOTTOMLEFT", 2, -6)
-  test:SetText("Test")
-  test:SetScript("OnClick", function() ns.KillingBlow:Show(UnitName("player")) end)
-
-  canvas:SetScript("OnShow", function()
-    kill:SetChecked(ns.db.killAlert and true or false)
-    sound:SetChecked(ns.db.killSound and true or false)
-  end)
   local ok, cat = pcall(Settings.RegisterCanvasLayoutCategory, canvas, "Arsenal Forever")
   if ok and cat then pcall(Settings.RegisterAddOnCategory, cat) end
 end
@@ -335,7 +320,6 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2)
       for k, v in pairs(ns.DEFAULTS) do
         if ns.db[k] == nil then ns.db[k] = v end
       end
-      if type(ns.db.pinOverrides) ~= "table" then ns.db.pinOverrides = {} end
       if type(ns.db.gatherHiddenNodes) ~= "table" then ns.db.gatherHiddenNodes = {} end
       if type(ns.db.worldMapWidth) == "number" and ns.db.worldMapWidth > 440 then
         ns.db.worldMapWidth = 440
@@ -473,8 +457,9 @@ SlashCmdList.ARSENALFOREVER = function(msg)
   else
     Print("range tools, world helpers, maps, and PvP Nemesis ledger.")
     print("  /af - settings   /af maps - Maps tab   /af map - toggle World/Cave/Dungeon Map   /af dungeons - browse dungeons   /af nemesis - open Nemesis Ledger   /af hunter - Hunter tab")
-    print("  /af unlock / lock / reset - move indicator   /af gather - node stats   /af addnode <mining|herb> <name> [req]   /af cleargather [zone]   /af mapreset - reset map   /af resetkills - clear boss kills")
-    print("  /af list - every range check for your target   /af kbdebug - killing blow trace   /af immunedebug - immunity tracker info   /af executedebug - execute marker info   /af aggrodebug - aggro glow info   /af worlddebug - world crystal trace   /af mapdebug - world map info   /af torchdebug - torch helper info   /af trackdebug - tracking switcher info   /af restockdebug - vendor restock info   /af lockdebug - item lock info   /af hunterdebug - Hunter pet info")
-    print("  /nemesis (or /nf) - Nemesis commands (add, target, nearby, list, settings, debug)")
+    print("  /af unlock / lock / reset - move indicator   /af gather - node stats   /af addnode <mining|herb> <name> [req]   /af cleargather <all|zone>   /af mapreset - reset map   /af resetkills - clear boss kills")
+    print("  /af list - every range check for your target   /af kbdebug - killing blow trace   /af immunedebug - immunity tracker info   /af executedebug - execute marker info   /af aggrodebug - aggro glow info   /af worlddebug - world crystal trace")
+    print("  /af mapdebug - world map info   /af torchdebug - torch helper info   /af trackdebug - tracking switcher info   /af restockdebug - vendor restock info   /af lockdebug - item lock info   /af hunterdebug - Hunter pet info")
+    print("  /nemesis (or /nf) - Nemesis commands (add, remove, note, pin, target, nearby, list, settings, debug)")
   end
 end
