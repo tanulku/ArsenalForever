@@ -193,6 +193,12 @@ local function AddObjective(text)
   objectiveClean[n] = StripObjectiveCount(text)
 end
 
+local questNameCache = {}
+local questNameCacheCount = 0
+local cleanWordsCache = {}
+local cleanWordsCacheCount = 0
+local QUEST_CACHE_MAX = 200
+
 local function ReadObjectives()
   objectivesDirty = false
   missedName = nil
@@ -200,6 +206,10 @@ local function ReadObjectives()
   wipe(objectiveWords)
   wipe(objectiveClean)
   wipe(questTitles)
+  wipe(questNameCache)
+  wipe(cleanWordsCache)
+  questNameCacheCount = 0
+  cleanWordsCacheCount = 0
   local QL = C_QuestLog
   local count = QL and QL.GetNumQuestLogEntries and QL.GetNumQuestLogEntries()
     or GetNumQuestLogEntries and GetNumQuestLogEntries() or 0
@@ -350,17 +360,43 @@ end
 local function QuestObjective(name)
   if objectivesDirty then ReadObjectives() end
   if name == missedName then return nil end
+  local cached = questNameCache[name]
+  if cached ~= nil then return cached or nil end
   for i = 1, #objectiveTexts do
     local text = objectiveTexts[i]
-    if text:find(name, 1, true) then return text end
+    if text:find(name, 1, true) then
+      if questNameCacheCount < QUEST_CACHE_MAX then
+        questNameCache[name] = text
+        questNameCacheCount = questNameCacheCount + 1
+      end
+      return text
+    end
   end
-  local mine = CleanWords(name)
+  local mine = cleanWordsCache[name]
+  if not mine then
+    mine = CleanWords(name)
+    if cleanWordsCacheCount < QUEST_CACHE_MAX then
+      cleanWordsCache[name] = mine
+      cleanWordsCacheCount = cleanWordsCacheCount + 1
+    end
+  end
   if #mine > 0 then
     for i = 1, #objectiveWords do
-      if MatchWords(mine, objectiveWords[i]) then return objectiveTexts[i] end
+      if MatchWords(mine, objectiveWords[i]) then
+        local text = objectiveTexts[i]
+        if questNameCacheCount < QUEST_CACHE_MAX then
+          questNameCache[name] = text
+          questNameCacheCount = questNameCacheCount + 1
+        end
+        return text
+      end
     end
   end
   missedName = name
+  if questNameCacheCount < QUEST_CACHE_MAX then
+    questNameCache[name] = false
+    questNameCacheCount = questNameCacheCount + 1
+  end
   return nil
 end
 
@@ -450,14 +486,18 @@ local USABLE_KEEP = 600         -- s; how long an object is remembered as usable
 
 -- Whether the object you're at is one your skill is too low for, from what the cursor says (unable)
 -- and whether you're in reach.
+local nextUsablePrune = 0
 local function TooLow(unable, near)
   if not near then return false end
   local who = UnitGUID(UNIT)
   if who == nil or issecret(who) then return unable end
   local now = GetTime()
   if not unable then
-    for guid, at in pairs(usable) do
-      if now - at >= USABLE_KEEP then usable[guid] = nil end
+    if now >= nextUsablePrune then
+      nextUsablePrune = now + 30
+      for guid, at in pairs(usable) do
+        if now - at >= USABLE_KEEP then usable[guid] = nil end
+      end
     end
     usable[who] = now
     return false
@@ -521,42 +561,64 @@ local function Build()
 
   driver = CreateFrame("Frame", nil, UIParent)
   driver:Hide()
-  driver:SetScript("OnUpdate", function(_, elapsed)
-    if fadeStart then
-      if Moving() or ViewChanged() then
-        fadeStart = nil
-        return Release("view changed during fade")
-      end
-      local t = (GetTime() - fadeStart) / FADE
-      if t >= 1 then
-        fadeStart = nil
-        return Release()
-      end
-      pcall(glow.crystal.actor.SetAlpha, glow.crystal.actor, fadeFrom * (1 - t))
+  driver.FadeOnUpdate = function()
+    if not fadeStart then
+      driver:SetScript("OnUpdate", nil)
+      driver:Hide()
       return
     end
-    if holdUntil then
-      W:CheckHold()
-      return
+    if Moving() or ViewChanged() then
+      fadeStart = nil
+      return Release("view changed during fade")
     end
-    since = since + elapsed
-    if since >= CHECK_EVERY then
-      since = 0
-      W:CheckRange()
+    local t = (GetTime() - fadeStart) / FADE
+    if t >= 1 then
+      fadeStart = nil
+      return Release()
     end
-  end)
+    pcall(glow.crystal.actor.SetAlpha, glow.crystal.actor, fadeFrom * (1 - t))
+  end
+end
+
+local checkTicker = nil
+local function StopCheckTicker()
+  if checkTicker then
+    checkTicker:Cancel()
+    checkTicker = nil
+  end
+end
+
+local function OnCheckTick()
+  if holdUntil then
+    W:CheckHold()
+    return
+  end
+  if plate then
+    W:CheckRange()
+  else
+    StopCheckTicker()
+  end
+end
+
+local function StartCheckTicker()
+  if checkTicker then return end
+  if C_Timer and C_Timer.NewTicker then
+    checkTicker = C_Timer.NewTicker(CHECK_EVERY, OnCheckTick)
+  end
 end
 
 -- why: for the /af worlddebug trace, what made the light go off (a format, with its values).
 -- While fading, the crystal stays on screen until the fade is over.
 function Release(why, ...)
   if trace and (plate or holdUntil) then Trace("light off: " .. (why or "?"), ...) end
+  StopCheckTicker()
   plate, kind, blocked, inRange, seen = nil, nil, nil, nil, nil
   holdUntil, litGUID, heldGUID, heldPlate, lootedGUID = nil, nil, nil, nil, nil
   holdFacing, holdZoom, holdMouseX, holdMouseY = nil, nil, nil, nil
   if glow and not fadeStart then
     glow:Hide()
     glow:ClearAllPoints()
+    driver:SetScript("OnUpdate", nil)
     driver:Hide()
   end
 end
@@ -572,6 +634,7 @@ local function Fade(why, ...)
   fadeStart, fadeFrom = GetTime(), jewelAlpha
   Release(why, ...)
   CaptureView()
+  driver:SetScript("OnUpdate", driver.FadeOnUpdate)
   driver:Show()
 end
 
@@ -808,10 +871,11 @@ local function Attach(newPlate, newKind, newBlocked)
     inRange = UnitIsInInteractRange and UnitIsInInteractRange(UNIT) == true
     Look(inRange)
   end
-  if not driver:IsShown() then
-    since = 0
-    driver:Show()
+  if driver then
+    driver:SetScript("OnUpdate", nil)
+    driver:Hide()
   end
+  StartCheckTicker()
 end
 
 -- The object the game picked for your Interact key changed (or its nameplate, the quest log, combat).

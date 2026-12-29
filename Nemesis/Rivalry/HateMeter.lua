@@ -112,15 +112,19 @@ end
 -- history entry are rate-limited so a lingering nameplate never farms hate.
 function Rivalry:RecordSighting(rec, info)
   local now, zone = ns.Now(), ns.CurrentZone()
-  if info then ns.Ledger:UpdateInfo(rec, info) end
+  local infoChanged = (info and ns.Ledger:UpdateInfo(rec, info)) and true or false
+  local bonusChanged = false
   rec.lastSeenAt = now
   rec.lastSeenZone = zone
   if now - (rec.lastSightingBonusAt or 0) >= H.SIGHTING_WINDOW then
     rec.lastSightingBonusAt = now
     if HM:HasRivalry(rec) then HM:AddAuto(rec, H.SIGHTING) end
     ns.History:Add(rec, C.HISTORY.KIND_SEEN, zone)
+    bonusChanged = true
   end
-  ns.Ledger:Changed(rec, "seen")
+  if infoChanged or bonusChanged then
+    ns.Ledger:Changed(rec, "seen")
+  end
 end
 
 function Rivalry:AdjustManual(rec, step)

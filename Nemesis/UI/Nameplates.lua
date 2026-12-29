@@ -99,6 +99,10 @@ local function MeasureLabelWidth(text, fallbackFS)
 end
 
 local function Apply(m, rec)
+  local pinned = rec.pinned and true or false
+  if m._nkRank == rec.rank and m._nkPinned == pinned then return end
+  m._nkRank = rec.rank
+  m._nkPinned = pinned
   local c = Theme:GetRankColor(rec.rank)
   UI.SetRankIcon(m.icon, rec.rank, rec.pinned)
   local iconShown = m.icon:IsShown()

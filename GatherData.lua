@@ -164,7 +164,8 @@ local NODES = {
 }
 
 local BY_NAME = {}
-for _, n in ipairs(NODES) do
+local CATALOG_IDX_BY_KEY = {}
+for i, n in ipairs(NODES) do
   local fullIcon = ICON_PREFIX .. n.icon
   n.fullIcon = fullIcon
   n.meta = {
@@ -177,7 +178,9 @@ for _, n in ipairs(NODES) do
     grey = n.grey,
     custom = false,
   }
-  BY_NAME[Normalize(n.name)] = n
+  local key = Normalize(n.name)
+  BY_NAME[key] = n
+  CATALOG_IDX_BY_KEY[key] = i
 end
 
 GD.NODES = NODES
@@ -355,21 +358,117 @@ end
 
 ---------------------------------------------------------------------------
 -- SavedVariables CRUD (ArsenalForeverDB.gatherNodes) + Skill-Bucket Index
+-- Compact entry shape: { rx, ry, typeCode (1=mining, 2=herb), nameOrCatIdx, req? }
+-- Legacy named-field entries { x, y, type, name, req, ts } migrate in place.
 ---------------------------------------------------------------------------
 local BAND_SIZE = 25
+local MAX_NODES_PER_MAP = 500
 local NODE_TYPES = { "mining", "herb" }
+local TYPE_TO_CODE = { mining = 1, herb = 2 }
+local CODE_TO_TYPE = { [1] = "mining", [2] = "herb" }
 local skillIndexByMap = {}
+local nameIndexByMap = {}
+
+local function EntryX(e)
+  return type(e[1]) == "number" and e[1] or e.x
+end
+
+local function EntryY(e)
+  return type(e[2]) == "number" and e[2] or e.y
+end
+
+local function EntryType(e)
+  if type(e[3]) == "number" then return CODE_TO_TYPE[e[3]] end
+  return e.type
+end
+
+local function EntryName(e)
+  local v = e[4]
+  if type(v) == "number" then
+    local cat = NODES[v]
+    return cat and cat.name or nil
+  elseif type(v) == "string" then
+    return v
+  end
+  return e.name
+end
+
+local function EntryReq(e)
+  if type(e[1]) == "number" then return e[5] end
+  return e.req
+end
+
+local function PackEntry(rx, ry, nodeType, cleanName, nameLow, reqVal)
+  local code = TYPE_TO_CODE[nodeType]
+  local catIdx = CATALOG_IDX_BY_KEY[nameLow]
+  if catIdx and NODES[catIdx] and NODES[catIdx].type == nodeType then
+    return { rx, ry, code, catIdx }
+  end
+  if reqVal then
+    return { rx, ry, code, cleanName, reqVal }
+  end
+  return { rx, ry, code, cleanName }
+end
+
+local function MigrateEntry(e)
+  if type(e) ~= "table" or type(e[1]) == "number" then return e end
+  local x, y, t, nm = e.x, e.y, e.type, e.name
+  if type(x) ~= "number" or type(y) ~= "number" or (t ~= "mining" and t ~= "herb") or type(nm) ~= "string" then
+    return e
+  end
+  local reqVal = (type(e.req) == "number" and e.req > 0) and e.req or nil
+  return PackEntry(x, y, t, nm, Normalize(nm), reqVal)
+end
 
 local function InvalidateMapIndex(mapKey)
   if mapKey ~= nil then
     skillIndexByMap[mapKey] = nil
+    nameIndexByMap[mapKey] = nil
   else
     skillIndexByMap = {}
+    nameIndexByMap = {}
   end
 end
 
 function GD:InvalidateIndex(mapKey)
   InvalidateMapIndex(mapKey)
+end
+
+local function AddToSkillIndex(idx, nameIdx, rawIdx, entry, nodeType, name, nameLow, reqOverride)
+  local sub = idx[nodeType]
+  if not sub then return end
+  local meta = GD:LookupNode(name, nodeType, reqOverride)
+  local rec = {
+    idx = rawIdx,
+    entry = entry,
+    x = EntryX(entry),
+    y = EntryY(entry),
+    name = name,
+    meta = meta,
+    req = meta.req,
+  }
+  if type(meta.req) == "number" then
+    local b = math.floor(meta.req / BAND_SIZE)
+    local list = sub.bands[b]
+    if not list then
+      list = {}
+      sub.bands[b] = list
+    end
+    list[#list + 1] = rec
+    if sub.minBand == nil or b < sub.minBand then sub.minBand = b end
+    if sub.maxBand == nil or b > sub.maxBand then sub.maxBand = b end
+  else
+    sub.custom[#sub.custom + 1] = rec
+  end
+  local byType = nameIdx[nodeType]
+  if byType and nameLow ~= "" then
+    local hitList = byType[nameLow]
+    if not hitList then
+      hitList = {}
+      byType[nameLow] = hitList
+    end
+    hitList[#hitList + 1] = rawIdx
+  end
 end
 
 local function BuildMapSkillIndex(mapKey, bucket)
@@ -378,42 +477,36 @@ local function BuildMapSkillIndex(mapKey, bucket)
     mining = { bands = {}, custom = {}, minBand = nil, maxBand = nil },
     herb = { bands = {}, custom = {}, minBand = nil, maxBand = nil },
   }
-  for rawIdx, entry in ipairs(bucket) do
-    local sub = idx[entry.type]
-    if sub then
-      local meta = GD:LookupNode(entry.name, entry.type, entry.req)
-      local rec = { idx = rawIdx, entry = entry, meta = meta, req = meta.req }
-      if type(meta.req) == "number" then
-        local b = math.floor(meta.req / BAND_SIZE)
-        local list = sub.bands[b]
-        if not list then
-          list = {}
-          sub.bands[b] = list
-        end
-        list[#list + 1] = rec
-        if sub.minBand == nil or b < sub.minBand then sub.minBand = b end
-        if sub.maxBand == nil or b > sub.maxBand then sub.maxBand = b end
-      else
-        sub.custom[#sub.custom + 1] = rec
-      end
+  local nameIdx = { mining = {}, herb = {} }
+  for rawIdx = 1, #bucket do
+    local entry = MigrateEntry(bucket[rawIdx])
+    bucket[rawIdx] = entry
+    local nodeType = EntryType(entry)
+    local name = EntryName(entry)
+    if nodeType and name then
+      AddToSkillIndex(idx, nameIdx, rawIdx, entry, nodeType, name, Normalize(name), EntryReq(entry))
     end
   end
   skillIndexByMap[mapKey] = idx
-  return idx
+  nameIndexByMap[mapKey] = nameIdx
+  return idx, nameIdx
 end
 
 local renderOut = {}
 local renderItemPool = {}
 
-local function PushRenderItem(count, idx, entry, meta, tier, r, g, bCol, label)
+local function PushRenderItem(count, rec, tier, r, g, bCol, label)
   local item = renderItemPool[count]
   if not item then
     item = {}
     renderItemPool[count] = item
   end
-  item.idx = idx
-  item.entry = entry
-  item.meta = meta
+  item.idx = rec.idx
+  item.entry = rec.entry
+  item.x = rec.x
+  item.y = rec.y
+  item.name = rec.name
+  item.meta = rec.meta
   item.tier = tier
   item.r = r
   item.g = g
@@ -478,12 +571,12 @@ function GD:GetNodesForRender(mapKey, db, skills)
                 elseif filt == "skillup" and (tier == "red" or tier == "grey") then
                   pass = false
                 end
-                if pass and IsNodeHidden(cfg, rec.entry.name) then
+                if pass and IsNodeHidden(cfg, rec.name) then
                   pass = false
                 end
                 if pass then
                   outCount = outCount + 1
-                  PushRenderItem(outCount, rec.idx, rec.entry, rec.meta, tier, r, g, bCol, label)
+                  PushRenderItem(outCount, rec, tier, r, g, bCol, label)
                 end
               end
             end
@@ -493,11 +586,11 @@ function GD:GetNodesForRender(mapKey, db, skills)
 
       -- Include uncatalogued custom WoW Forever nodes unless explicitly hidden.
       for _, rec in ipairs(sub.custom) do
-        if not IsNodeHidden(cfg, rec.entry.name) then
+        if not IsNodeHidden(cfg, rec.name) then
           scanned = scanned + 1
           local tier, r, g, bCol, label = self:NodeDifficulty(rec.meta, pSkill)
           outCount = outCount + 1
-          PushRenderItem(outCount, rec.idx, rec.entry, rec.meta, tier, r, g, bCol, label)
+          PushRenderItem(outCount, rec, tier, r, g, bCol, label)
         end
       end
     end
@@ -540,37 +633,60 @@ function GD:RecordNode(mapKey, nodeType, nodeName, x, y, reqSkill)
   end
 
   local rx, ry = Round3(x), Round3(y)
-  local now = (time and time()) or 0
   local nameLow = Normalize(cleanName)
   local reqVal = (type(reqSkill) == "number" and reqSkill > 0) and reqSkill or nil
 
-  for _, existing in ipairs(bucket) do
-    if existing.type == nodeType and Normalize(existing.name) == nameLow then
-      local dx = existing.x - rx
-      local dy = existing.y - ry
-      if (dx * dx + dy * dy) <= DEDUP_RADIUS_SQ then
-        existing.x = rx
-        existing.y = ry
-        existing.ts = now
-        if reqVal and not existing.req then
-          existing.req = reqVal
-          InvalidateMapIndex(mapKey)
+  local idx = skillIndexByMap[mapKey]
+  local nameIdx = nameIndexByMap[mapKey]
+  if not idx or not nameIdx or idx.total ~= #bucket then
+    idx, nameIdx = BuildMapSkillIndex(mapKey, bucket)
+  end
+
+  local candidates = nameIdx[nodeType] and nameIdx[nodeType][nameLow]
+  if candidates then
+    for _, rawIdx in ipairs(candidates) do
+      local existing = bucket[rawIdx]
+      if existing then
+        local ex = EntryX(existing)
+        local ey = EntryY(existing)
+        if ex and ey then
+          local dx = ex - rx
+          local dy = ey - ry
+          if (dx * dx + dy * dy) <= DEDUP_RADIUS_SQ then
+            if type(existing[1]) == "number" then
+              existing[1] = rx
+              existing[2] = ry
+              if reqVal and type(existing[4]) ~= "number" and not existing[5] then
+                existing[5] = reqVal
+                InvalidateMapIndex(mapKey)
+              end
+            else
+              existing.x = rx
+              existing.y = ry
+              if reqVal and not existing.req then
+                existing.req = reqVal
+                InvalidateMapIndex(mapKey)
+              end
+            end
+            return existing, false
+          end
         end
-        return existing, false
       end
     end
   end
 
-  local entry = {
-    x = rx,
-    y = ry,
-    type = nodeType,
-    name = cleanName,
-    req = reqVal,
-    ts = now,
-  }
-  bucket[#bucket + 1] = entry
-  InvalidateMapIndex(mapKey)
+  local entry = PackEntry(rx, ry, nodeType, cleanName, nameLow, reqVal)
+  if #bucket >= MAX_NODES_PER_MAP then
+    table.remove(bucket, 1)
+    bucket[#bucket + 1] = entry
+    InvalidateMapIndex(mapKey)
+    return entry, true
+  end
+
+  local newIdx = #bucket + 1
+  bucket[newIdx] = entry
+  idx.total = newIdx
+  AddToSkillIndex(idx, nameIdx, newIdx, entry, nodeType, cleanName, nameLow, EntryReq(entry))
   return entry, true
 end
 
@@ -581,11 +697,30 @@ function GD:UpdateNodeReq(mapKey, nodeName, reqSkill)
   local nameLow = Normalize(nodeName)
   if nameLow == "" then return false end
 
+  local idx = skillIndexByMap[mapKey]
+  local nameIdx = nameIndexByMap[mapKey]
+  if not idx or not nameIdx or idx.total ~= #bucket then
+    idx, nameIdx = BuildMapSkillIndex(mapKey, bucket)
+  end
+
   local changed = false
-  for _, entry in ipairs(bucket) do
-    if Normalize(entry.name) == nameLow and not entry.req then
-      entry.req = reqSkill
-      changed = true
+  for _, t in ipairs(NODE_TYPES) do
+    local candidates = nameIdx[t] and nameIdx[t][nameLow]
+    if candidates then
+      for _, rawIdx in ipairs(candidates) do
+        local entry = bucket[rawIdx]
+        if entry then
+          if type(entry[1]) == "number" then
+            if type(entry[4]) ~= "number" and not entry[5] then
+              entry[5] = reqSkill
+              changed = true
+            end
+          elseif not entry.req then
+            entry.req = reqSkill
+            changed = true
+          end
+        end
+      end
     end
   end
   if changed then
@@ -636,11 +771,14 @@ function GD:GetStats()
     for _, bucket in pairs(ns.db.gatherNodes) do
       if type(bucket) == "table" and #bucket > 0 then
         maps = maps + 1
-        for _, entry in ipairs(bucket) do
+        for i = 1, #bucket do
+          local entry = MigrateEntry(bucket[i])
+          bucket[i] = entry
           total = total + 1
-          if entry.type == "mining" then
+          local t = EntryType(entry)
+          if t == "mining" then
             mining = mining + 1
-          elseif entry.type == "herb" then
+          elseif t == "herb" then
             herb = herb + 1
           end
         end

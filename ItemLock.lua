@@ -480,6 +480,7 @@ local function OnItemButtonUpdate(button)
   if not (button and Active()) then return end
   if IsForbidden(button) then return end
   if marked[button] ~= nil then
+    if pending then return end
     L:Refresh()
     return
   end
@@ -493,12 +494,15 @@ end
 -- every frame in the UI, so it runs when bags open, and after bag changes (each Auto Shot uses
 -- ammo) at most every SCAN_EVERY seconds, out of combat, while something is locked.
 local SCAN_EVERY = 5
+local FORCE_SCAN_MIN = 1.0
 local lastScan = -math.huge
 
 local function Scan(force)
   if not (EnumerateFrames and Active()) or AnyBlizzardBagShown() then return end
-  if not force and (InCombatLockdown() or GetTime() - lastScan < SCAN_EVERY) then return end
-  lastScan = GetTime()
+  local now = GetTime()
+  if not force and InCombatLockdown() then return end
+  if now - lastScan < (force and FORCE_SCAN_MIN or SCAN_EVERY) then return end
+  lastScan = now
   local frame = EnumerateFrames()
   while frame do
     if marked[frame] == nil and SafeVisible(frame) then

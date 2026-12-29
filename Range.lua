@@ -15,6 +15,8 @@ R.attacks = {}      -- your ranged attacks, longest reach first (see Build)
 R.abilities = {}    -- all known active player spells (melee, ranged, heals, utility), for Priority defaults
 R.hostile = false   -- whether the last Measure unit was attackable
 R.spellRange = {}   -- last Measure's target spell range answers, keyed by spell name
+R.spellRangeGen = {} -- generation stamp per spell name (avoids wiping R.spellRange every tick)
+R.measureGen = 0
 
 -- Auto-attack / filler shoot & throw spells skipped when populating default Priority slots.
 local AUTO_IDS = {
@@ -78,6 +80,8 @@ local pools = { plain = {}, mins = {}, attacks = {} }
 -- Shots with a minimum range and the same reach answer alike (a hunter's 8-35 yd shots), so each
 -- reach is checked once per tick; keyed by min * 1024 + max.
 local shared = {}
+local sharedGen = {}
+local measureGen = 0
 local function Add(list, pool, a, b, c, d)
   local n = #list + 1
   local e = pool[n]
@@ -335,8 +339,8 @@ function R:Measure(unit, wantDetail)
   wipe(plain)
   wipe(mins)
   wipe(attacks)   -- { id, min, max, inRange } for enemy attacks with a real range
-  wipe(shared)
-  wipe(R.spellRange)
+  measureGen = measureGen + 1
+  R.measureGen = measureGen
   local detail = wantDetail and {} or nil
   local answered, meleeIn, helpIn = false, false, false
 
@@ -412,17 +416,29 @@ function R:Measure(unit, wantDetail)
         local v
         if not detail and mx > 0 then
           local key = mn * 1024 + mx
-          v = shared[key]
-          if v == nil then
+          if sharedGen[key] == measureGen then
+            v = shared[key]
+            if v ~= nil and unit == "target" then
+              R.spellRange[sp.name] = v
+              R.spellRangeGen[sp.name] = measureGen
+            end
+          else
             v = Bool(C_Spell.IsSpellInRange(sp.id, unit))
-            if v ~= nil then shared[key] = v end
-            if v ~= nil and unit == "target" then R.spellRange[sp.name] = v end
-          elseif mn > 0 and unit == "target" then
-            R.spellRange[sp.name] = v
+            if v ~= nil then
+              shared[key] = v
+              sharedGen[key] = measureGen
+              if unit == "target" then
+                R.spellRange[sp.name] = v
+                R.spellRangeGen[sp.name] = measureGen
+              end
+            end
           end
         else
           v = Bool(C_Spell.IsSpellInRange(sp.id, unit))
-          if v ~= nil and unit == "target" then R.spellRange[sp.name] = v end
+          if v ~= nil and unit == "target" then
+            R.spellRange[sp.name] = v
+            R.spellRangeGen[sp.name] = measureGen
+          end
         end
         local melee = mx == 0
         if melee then mx = MELEE end

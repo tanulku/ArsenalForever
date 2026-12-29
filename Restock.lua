@@ -123,9 +123,15 @@ function R.ItemName(id)
   return "Item " .. tostring(id)
 end
 
+local itemMetaCache = {}
+
 -- Returns: classID, subClassID, maxStack, minLevel, itemLevel, quality, name, icon
 function R.ItemMeta(id)
   if not id then return nil end
+  local cached = itemMetaCache[id]
+  if cached then
+    return cached[1], cached[2], cached[3], cached[4], cached[5], cached[6], cached[7], cached[8]
+  end
   local classID, subClassID, icon, maxStack, minLevel, itemLevel, quality, name
   local instantFn = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
   if instantFn then
@@ -152,6 +158,9 @@ function R.ItemMeta(id)
   if not name and C_Item and C_Item.GetItemNameByID then
     local ok, n = pcall(C_Item.GetItemNameByID, id)
     if ok and CleanStr(n) then name = n end
+  end
+  if name and minLevel ~= nil and itemLevel ~= nil and maxStack ~= nil then
+    itemMetaCache[id] = { classID, subClassID, maxStack, minLevel, itemLevel, quality, name, icon }
   end
   return classID, subClassID, maxStack, minLevel, itemLevel, quality, name, icon
 end
@@ -376,13 +385,51 @@ local function EquippedAmmoBagCapacity(wantedSub, maxStack)
   return nil, 0, 0, nil
 end
 
+local function InspectSpecialtyBags(wantedSub, maxStack)
+  local parts = {}
+  local totalSlots, ammoLabel = 0, nil
+  local maxBag = MaxBagIndex()
+  for bag = 1, maxBag do
+    local free, bt = FreeBagSlots(bag)
+    local aSub, aLabel = SpecialtyAmmoBag(bag, bt)
+    local label = aLabel
+    if not label then
+      if IsReagentBag(bag, bt) then
+        label = "Reagent Bag"
+      else
+        local invID = ContainerInvID(bag)
+        if invID and GetInventoryItemID then
+          local bagItemID = CleanNum(GetInventoryItemID("player", invID))
+          if bagItemID then
+            local classID, subClassID = R.ItemMeta(bagItemID)
+            if classID == 3 and SPECIALTY_CONTAINER_LABELS[subClassID] then
+              label = SPECIALTY_CONTAINER_LABELS[subClassID]
+            end
+          end
+        end
+        if not label and bt and bt ~= 0 then label = "Specialty Bag" end
+      end
+    end
+    local slots = label and NumBagSlots(bag) or 0
+    if label and slots > 0 then
+      parts[#parts + 1] = string.format("%s (%d/%d free)", label, free, slots)
+    end
+    if wantedSub and aSub == wantedSub then
+      ammoLabel = aLabel
+      totalSlots = totalSlots + (slots > 0 and slots or NumBagSlots(bag))
+    end
+  end
+  local summary = (#parts > 0) and table.concat(parts, ", ") or nil
+  local cap = (totalSlots > 0) and (totalSlots * math.max(1, maxStack or 200)) or nil
+  return summary, cap, ammoLabel
+end
+
 function R:StatusText()
   local sub, ammoName = self:EquippedAmmoType()
-  local bagSummary = AllSpecialtyBagsSummary()
+  local bagSummary, cap, bagLabel = InspectSpecialtyBags(sub, 200)
   if sub then
     local bagPart = bagSummary and ("  •  Specialty bags: " .. bagSummary) or "  •  Specialty bags: none"
     if ns.db and ns.db.restockBestAmmo ~= false then
-      local cap, _, _, bagLabel = EquippedAmmoBagCapacity(sub, 200)
       if cap and bagLabel then
         return string.format("Best usable: %s (auto-fill %s, %s max)%s", ammoName, bagLabel, FormatCount(cap), bagPart)
       end
@@ -633,7 +680,7 @@ end
 
 -- Safety sweep after buying ammo: if Forever placed any newly purchased stack in a normal bag
 -- while the matching Quiver / Ammo Pouch still has room, move it into the specialty bag.
-local function MoveAmmoToSpecialtyBag(itemID, wantedSub)
+local function MoveAmmoToSpecialtyBag(itemID, wantedSub, cachedAmmoBags, cachedReagentBags)
   if not (itemID and wantedSub) or InCombatLockdown() then return end
   if GetCursorInfo and GetCursorInfo() then return end
   local pickupFn = (C_Container and C_Container.PickupContainerItem) or PickupContainerItem
@@ -643,15 +690,28 @@ local function MoveAmmoToSpecialtyBag(itemID, wantedSub)
   local isSpec = {}
   local skipSource = {}
   local dstBags = {}
-  for bag = 1, maxBag do
-    local _, bt = FreeBagSlots(bag)
-    local ammoSub = SpecialtyAmmoBag(bag, bt)
-    if ammoSub == wantedSub then
+  if cachedAmmoBags and cachedAmmoBags[wantedSub] and cachedAmmoBags[wantedSub].bags then
+    for _, bag in ipairs(cachedAmmoBags[wantedSub].bags) do
       isSpec[bag] = true
       skipSource[bag] = true
       dstBags[#dstBags + 1] = bag
-    elseif IsReagentBag(bag, bt) then
-      skipSource[bag] = true
+    end
+    if cachedReagentBags and cachedReagentBags.bags then
+      for _, bag in ipairs(cachedReagentBags.bags) do
+        skipSource[bag] = true
+      end
+    end
+  else
+    for bag = 1, maxBag do
+      local _, bt = FreeBagSlots(bag)
+      local ammoSub = SpecialtyAmmoBag(bag, bt)
+      if ammoSub == wantedSub then
+        isSpec[bag] = true
+        skipSource[bag] = true
+        dstBags[#dstBags + 1] = bag
+      elseif IsReagentBag(bag, bt) then
+        skipSource[bag] = true
+      end
     end
   end
   if #dstBags == 0 then return end
@@ -703,6 +763,8 @@ local handledThisVisit = false
 local retryCount = 0
 local pendingCheck = false
 local MAX_RETRIES = 3
+
+local lastBagState = nil
 
 local function BuildPlan(collectDebug)
   local dbg = collectDebug and {} or nil
@@ -766,6 +828,7 @@ local function BuildPlan(collectDebug)
     reagentBags = reagentBags,
   }
 
+  lastBagState = bagState
   local candidates = {}
 
   -- Best usable matching supply (ranks specialty/higher-iLvl projectiles first, then quality, minLevel, unit price).
@@ -973,10 +1036,12 @@ local function ExecutePlan(plan, totalCost)
   if #summary > 0 then
     ns.Print("restocked " .. table.concat(summary, ", ") .. " (" .. FormatMoney(actualSpent) .. ").")
   end
+  local sweepAmmo = lastBagState and lastBagState.ammoBags or nil
+  local sweepReagent = lastBagState and lastBagState.reagentBags or nil
   if #purchasedAmmo > 0 then
     C_Timer.After(0.45, function()
       for _, a in ipairs(purchasedAmmo) do
-        MoveAmmoToSpecialtyBag(a.id, a.sub)
+        MoveAmmoToSpecialtyBag(a.id, a.sub, sweepAmmo, sweepReagent)
       end
       NotifyUI()
     end)
@@ -1238,6 +1303,9 @@ end
 ---------------------------------------------------------------------------
 -- Events (zero CPU when disabled)
 ---------------------------------------------------------------------------
+local emptyCheckedThisVisit = false
+local lastMerchantCount = nil
+
 local function CheckMerchant()
   pendingCheck = false
   if not merchantOpen or handledThisVisit or not (ns.db and ns.db.restockEnabled) then return end
@@ -1250,7 +1318,11 @@ local function CheckMerchant()
     return
   end
   if #plan > 0 then
+    emptyCheckedThisVisit = false
     ShowPopup(plan, totalCost, false)
+  elseif not needsRetry then
+    emptyCheckedThisVisit = true
+    lastMerchantCount = MerchantNumItems()
   end
 end
 
@@ -1265,18 +1337,30 @@ evFrame:SetScript("OnEvent", function(_, event)
   if event == "MERCHANT_SHOW" then
     merchantOpen = true
     handledThisVisit = false
+    emptyCheckedThisVisit = false
+    lastMerchantCount = nil
     retryCount = 0
+    pcall(evFrame.RegisterEvent, evFrame, "BAG_UPDATE_DELAYED")
     if IsShiftKeyDown() then return end
     ScheduleCheck(0.15)
   elseif event == "MERCHANT_UPDATE" then
     if merchantOpen and not handledThisVisit and not (popup and popup:IsShown()) and not IsShiftKeyDown() then
+      if emptyCheckedThisVisit and MerchantNumItems() == lastMerchantCount then return end
       ScheduleCheck(0.15)
+    end
+  elseif event == "BAG_UPDATE_DELAYED" then
+    if merchantOpen then
+      emptyCheckedThisVisit = false
     end
   elseif event == "MERCHANT_CLOSED" then
     merchantOpen = false
     handledThisVisit = false
+    emptyCheckedThisVisit = false
+    lastMerchantCount = nil
+    lastBagState = nil
     retryCount = 0
     pendingCheck = false
+    pcall(evFrame.UnregisterEvent, evFrame, "BAG_UPDATE_DELAYED")
     if popup then popup:Hide() end
   end
 end)

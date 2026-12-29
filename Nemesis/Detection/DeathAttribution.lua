@@ -52,7 +52,6 @@ end
 -- Records what the client legitimately shows about an enemy player unit.
 function DA:Observe(unit, isMyTarget)
   if not trackable then return end
-  if not ns.ZoneRules:IsEnemyPlayer(unit) then return end
   local now = GetTime()
   local guid = ns.Safe(UnitGUID(unit))
   local existing = guid and observed[guid]
@@ -63,6 +62,7 @@ function DA:Observe(unit, isMyTarget)
     Prune(now)
     return
   end
+  if not ns.ZoneRules:IsEnemyPlayer(unit) then return end
   local info = ns.Ledger:InfoFromUnit(unit)
   if not info then return end
   local key = EntryKey(info)

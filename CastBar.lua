@@ -95,6 +95,7 @@ drag:Hide()
 local bar
 local startT, endT, channel
 local timerAt = 0
+local valueAt = 0
 
 -- Colour objects made once (Paint runs on every cast event).
 local gradLo, gradHi
@@ -168,6 +169,8 @@ local function Read()
   end
   startT, endT = startMS / 1000, endMS / 1000
   timerAt = 0
+  valueAt = 0
+  bar:SetValue(channel and 1 or 0)
   if holder.spell then holder.spell:SetText(issecret(name) and "" or name) end
   Paint()
   holder:Show()
@@ -178,10 +181,14 @@ holder:SetScript("OnUpdate", function(self)
   local now = GetTime()
   local p = (now - startT) / math.max(0.001, endT - startT)
   if p >= 1 then
+    bar:SetValue(channel and 0 or 1)
     if unlocked then Read() else self:Hide() end
     return
   end
-  bar:SetValue(channel and 1 - p or p)
+  if now >= valueAt then
+    valueAt = now + 0.033
+    bar:SetValue(channel and 1 - p or p)
+  end
   -- The timer shows one decimal, so it only needs redrawing 10 times a second.
   if self.time and now >= timerAt then
     timerAt = now + 0.1

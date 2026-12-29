@@ -2377,48 +2377,94 @@ local function Build()
   end
 
   frame.controls = {}
-  local function Track(c) frame.controls[#frame.controls + 1] = c; return c end
+  local headerControls = {}
+  local pageControls = {}
+  local builtPages = {}
+  local function MakeTracker(list)
+    return function(c)
+      frame.controls[#frame.controls + 1] = c
+      list[#list + 1] = c
+      return c
+    end
+  end
+  local TrackHeader = MakeTracker(headerControls)
 
-  local mini = Track(LightCheck(header, "Minimap button", "minimapButton",
+  local mini = TrackHeader(LightCheck(header, "Minimap button", "minimapButton",
     "The Arsenal Forever button on the minimap. Hidden, open settings with /af or the ledger with /nemesis."))
   mini:SetPoint("RIGHT", header, "RIGHT", -114, 0)
   sub:SetPoint("RIGHT", mini, "LEFT", -12, 0)
   sub:SetWordWrap(false)
   frame.subtitle = sub
 
-  local unlock = BuildCombatPage(NewPage(), Track)
-  unlockBtn = unlock
-  BuildWorldPage(NewPage(), Track)
+  -- Allocate lightweight empty page shells; widgets build lazily on first tab open.
+  local refreshMapState, SyncNemesisAlpha, RefreshNemesisFooter
+  for i = 1, #TAB_DEFS do
+    if i == NEMESIS_TAB then
+      local nemTab = CreateFrame("Frame", nil, frame)
+      nemTab:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, -4)
+      nemTab:SetPoint("BOTTOMRIGHT", -inset.side, inset.bottom)
+      nemTab:Hide()
+      pages[i] = nemTab
+    else
+      NewPage()
+    end
+    pageControls[i] = {}
+  end
 
-  local mapsPage = NewPage()
-  local refreshMapState = BuildMapsPage(mapsPage, Track)
   if ns.WorldMap then
     ns.WorldMap.OnStateChanged = function()
-      if frame and frame:IsShown() then
+      if frame and frame:IsShown() and refreshMapState then
         refreshMapState()
       end
     end
   end
 
-  BuildItemsPage(NewPage(), Track, frame)
+  local function EnsurePage(i)
+    if builtPages[i] then return end
+    builtPages[i] = true
+    local TrackPage = MakeTracker(pageControls[i])
+    if i == 1 then
+      unlockBtn = BuildCombatPage(pages[i], TrackPage)
+    elseif i == 2 then
+      BuildWorldPage(pages[i], TrackPage)
+    elseif i == 3 then
+      refreshMapState = BuildMapsPage(pages[i], TrackPage)
+    elseif i == 4 then
+      BuildItemsPage(pages[i], TrackPage, frame)
+    elseif i == NEMESIS_TAB then
+      SyncNemesisAlpha, RefreshNemesisFooter = BuildNemesisPage(pages[i], TrackPage)
+      if setNemView then setNemView(nemView) end
+    elseif HAS_HUNTER and i == 6 then
+      BuildHunterPage(pages[i], TrackPage, frame)
+    end
+  end
 
-  local nemTab = CreateFrame("Frame", nil, frame)
-  nemTab:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, -4)
-  nemTab:SetPoint("BOTTOMRIGHT", -inset.side, inset.bottom)
-  nemTab:Hide()
-  pages[NEMESIS_TAB] = nemTab
-  local SyncNemesisAlpha, RefreshNemesisFooter = BuildNemesisPage(nemTab, Track)
-
-  if HAS_HUNTER then
-    BuildHunterPage(NewPage(), Track, frame)
+  local function RefreshPageControls(i)
+    local list = pageControls[i]
+    if list then
+      for _, c in ipairs(list) do c:Refresh() end
+    end
+    if i == 1 and unlockBtn then
+      unlockBtn:SetText(ns:IsUnlocked() and "Lock indicator" or "Unlock to move")
+    elseif i == 3 and refreshMapState then
+      refreshMapState()
+    elseif i == NEMESIS_TAB then
+      if SyncNemesisAlpha then SyncNemesisAlpha() end
+      if RefreshNemesisFooter then RefreshNemesisFooter() end
+      if setNemView then setNemView(nemView) end
+    end
   end
 
   local tabs = {}
   selectTab = function(which)
     which = ResolveTab(which)
     currentTab = which
+    EnsurePage(which)
     for i, p in ipairs(pages) do p:SetShown(i == which) end
     for i, b in ipairs(tabs) do b:SetActive(i == which) end
+    if frame:IsShown() then
+      RefreshPageControls(which)
+    end
   end
 
   local lastLeft, lastRight
@@ -2449,13 +2495,12 @@ local function Build()
 
   if ns.Nemesis then
     ns.Nemesis:Listen("LEDGER_CHANGED", function()
-      if frame and frame:IsShown() then
+      if frame and frame:IsShown() and currentTab == NEMESIS_TAB and RefreshNemesisFooter then
         RefreshNemesisFooter()
       end
     end)
   end
 
-  setNemView(nemView)
   selectTab(currentTab)
 
   frame:SetScript("OnShow", function()
@@ -2468,12 +2513,9 @@ local function Build()
         frame.subtitle:SetTextColor(C.LIGHT_TEXT[1], C.LIGHT_TEXT[2], C.LIGHT_TEXT[3])
       end
     end
-    unlock:SetText(ns:IsUnlocked() and "Lock indicator" or "Unlock to move")
-    for _, c in ipairs(frame.controls) do c:Refresh() end
-    SyncNemesisAlpha()
-    RefreshNemesisFooter()
-    setNemView(nemView)
-    selectTab(currentTab)
+    for _, c in ipairs(headerControls) do c:Refresh() end
+    EnsurePage(currentTab)
+    RefreshPageControls(currentTab)
   end)
   frame:Hide()
 end
@@ -2493,8 +2535,8 @@ function O:Show(tabKey)
   end
   if tabKey ~= nil then currentTab = ResolveTab(tabKey) end
   if not frame then Build() end
-  if setNemView then setNemView(nemView) end
   if selectTab then selectTab(currentTab) end
+  if setNemView then setNemView(nemView) end
   frame:Show()
   if frame.Raise then frame:Raise() end
 end

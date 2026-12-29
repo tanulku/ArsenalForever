@@ -356,9 +356,13 @@ function UI.Choice(parent, width, options, get, set)
         root:CreateRadio(o.text, function() return get() == o.value end, function() set(o.value) end)
       end
     end)
-    -- Regenerates the menu so the shown text (and dynamic options) stay current.
-    function dd:Refresh()
-      if self.GenerateMenu then self:GenerateMenu() end
+    -- Updates displayed text when selection changes; regenerates menu when requested.
+    function dd:Refresh(rebuild)
+      if not rebuild and self.UpdateText then
+        self:UpdateText()
+      elseif self.GenerateMenu then
+        self:GenerateMenu()
+      end
     end
     return dd
   end

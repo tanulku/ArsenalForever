@@ -9,9 +9,28 @@ local ns = root.Nemesis
 local P = {}
 ns.Proximity = P
 
-local plateKeys = {}   -- nameplate unit token -> record key
-local alertAt = {}     -- record key -> GetTime() of last alert
+local plateKeys = {}      -- nameplate unit token -> record key
+local plateKeyCounts = {} -- record key -> count of visible plates with that key
+local alertAt = {}        -- record key -> GetTime() of last alert
 local trackable = true
+
+local function SetPlateKey(unit, newKey)
+  local oldKey = plateKeys[unit]
+  if oldKey == newKey then return end
+  if oldKey then
+    local c = (plateKeyCounts[oldKey] or 1) - 1
+    plateKeyCounts[oldKey] = c > 0 and c or nil
+  end
+  plateKeys[unit] = newKey
+  if newKey then
+    plateKeyCounts[newKey] = (plateKeyCounts[newKey] or 0) + 1
+  end
+end
+
+local function ClearPlateKeys()
+  wipe(plateKeys)
+  wipe(plateKeyCounts)
+end
 
 local function RefreshZone()
   trackable = ns.ZoneRules:IsTrackable()
@@ -39,10 +58,12 @@ function P:MatchUnit(unit)
 end
 
 local function PlateVisible(key, exceptUnit)
-  for unit, k in pairs(plateKeys) do
-    if k == key and unit ~= exceptUnit then return true end
+  local c = key and plateKeyCounts[key] or 0
+  if c <= 0 then return false end
+  if exceptUnit and plateKeys[exceptUnit] == key then
+    return c > 1
   end
-  return false
+  return true
 end
 
 local function Seen(unit, isPlate)
@@ -51,7 +72,7 @@ local function Seen(unit, isPlate)
   -- whose nameplate is already showing is not a new arrival.
   local alreadyVisible = rec and PlateVisible(rec.key, isPlate and unit or nil)
   if isPlate then
-    plateKeys[unit] = rec and rec.key or nil
+    SetPlateKey(unit, rec and rec.key or nil)
   end
   if not rec then return end
   if trackable and not rec.synthetic then
@@ -70,7 +91,7 @@ function P:Rescan()
       local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
       if unit then
         local rec = self:MatchUnit(unit)
-        plateKeys[unit] = rec and rec.key or nil
+        SetPlateKey(unit, rec and rec.key or nil)
         ns:Fire(rec and "ENEMY_PLATE" or "ENEMY_PLATE_REMOVED", unit, rec)
       end
     end
@@ -97,7 +118,7 @@ ns:Listen("LOGIN", function()
   RefreshZone()
   ns:On("NAME_PLATE_UNIT_ADDED", function(unit) Seen(unit, true) end)
   ns:On("NAME_PLATE_UNIT_REMOVED", function(unit)
-    plateKeys[unit] = nil
+    SetPlateKey(unit, nil)
     ns:Fire("ENEMY_PLATE_REMOVED", unit)
   end)
   ns:On("PLAYER_TARGET_CHANGED", function() Seen("target", false) end)
@@ -107,11 +128,11 @@ ns:Listen("LOGIN", function()
 end)
 
 ns:Listen("ENTERING_WORLD", function()
-  wipe(plateKeys)
+  ClearPlateKeys()
   RefreshZone()
 end)
 ns:Listen("ENABLED_CHANGED", function(on)
-  if not on then wipe(plateKeys) end
+  if not on then ClearPlateKeys() end
 end)
 ns:Listen("SETTINGS_CHANGED", RefreshZone)
 

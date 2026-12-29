@@ -131,11 +131,61 @@ local function IsPlayerStealthed()
   return (ok and Readable(st) and st == true) and true or false
 end
 
+local unitCache = {}
+local unitCacheCount = 0
+local unitGuidByToken = {}
+local UNIT_CACHE_MAX = 250
+local inPvPInstance = false
+
+local function ClearUnitCache()
+  wipe(unitCache)
+  wipe(unitGuidByToken)
+  unitCacheCount = 0
+end
+
+local function RefreshInstanceState()
+  if not IsInInstance then
+    inPvPInstance = false
+    return
+  end
+  local ok, _, instType = pcall(IsInInstance)
+  inPvPInstance = (ok and Readable(instType) and (instType == "pvp" or instType == "arena")) and true or false
+end
+
+local function GetUnitCache(unit)
+  if not UnitGUID then return nil end
+  local ok, guid = pcall(UnitGUID, unit)
+  if not (ok and Readable(guid) and type(guid) == "string") then return nil end
+  local prevGuid = unitGuidByToken[unit]
+  if prevGuid and prevGuid ~= guid then
+    unitGuidByToken[unit] = guid
+  elseif not prevGuid then
+    unitGuidByToken[unit] = guid
+  end
+  local c = unitCache[guid]
+  if not c then
+    if unitCacheCount >= UNIT_CACHE_MAX then
+      wipe(unitCache)
+      unitCacheCount = 0
+    end
+    c = {}
+    unitCache[guid] = c
+    unitCacheCount = unitCacheCount + 1
+  end
+  return c
+end
+
 local function EstimatedAggroRadius(unit, pLevel, pStealth)
-  if not UnitLevel then return nil end
-  local ok, mobLevel = pcall(UnitLevel, unit)
-  if not (ok and Readable(mobLevel) and type(mobLevel) == "number") then
-    return nil
+  local c = GetUnitCache(unit)
+  local mobLevel = c and c.level or nil
+  if mobLevel == nil then
+    if not UnitLevel then return nil end
+    local ok, lv = pcall(UnitLevel, unit)
+    if not (ok and Readable(lv) and type(lv) == "number") then
+      return nil
+    end
+    mobLevel = lv
+    if c then c.level = lv end
   end
   local radius
   if mobLevel < 0 then
@@ -263,6 +313,7 @@ local function InCombatNow()
 end
 
 local function IsBlockedPlayerState()
+  if inPvPInstance then return true end
   if InCombatNow() then return true end
   if UnitIsDeadOrGhost then
     local ok, dead = pcall(UnitIsDeadOrGhost, "player")
@@ -285,15 +336,29 @@ local function IsAggroCandidate(unit)
     if okSelf and Readable(same) and same == true then return false end
   end
 
-  if UnitIsPlayer then
-    local okPl, isPlayer = pcall(UnitIsPlayer, unit)
-    if not (okPl and Readable(isPlayer) and isPlayer == false) then return false end
+  local c = GetUnitCache(unit)
+  local isPlayer = c and c.isPlayer
+  if isPlayer == nil then
+    if UnitIsPlayer then
+      local okPl, rawPl = pcall(UnitIsPlayer, unit)
+      if not (okPl and Readable(rawPl)) then return false end
+      isPlayer = (rawPl == true)
+      if c then c.isPlayer = isPlayer end
+    end
   end
+  if isPlayer == true then return false end
 
-  if UnitPlayerControlled then
-    local okPc, pc = pcall(UnitPlayerControlled, unit)
-    if okPc and Readable(pc) and pc == true then return false end
+  local pc = c and c.pc
+  if pc == nil then
+    if UnitPlayerControlled then
+      local okPc, rawPc = pcall(UnitPlayerControlled, unit)
+      if okPc and Readable(rawPc) then
+        pc = (rawPc == true)
+        if c then c.pc = pc end
+      end
+    end
   end
+  if pc == true then return false end
 
   if UnitCanAttack then
     local okAtk, canAtk = pcall(UnitCanAttack, "player", unit)
@@ -821,10 +886,24 @@ local function HasTarget()
   return (ok and Readable(ex) and ex == true) and true or false
 end
 
+local lastVigDanger, lastVigCaution, lastSoftAlpha, lastBarAlpha = -1, -1, -1, -1
+
+local function AlphaChanged(newVal, oldVal)
+  if newVal == oldVal then return false end
+  if newVal == 0 or newVal >= 0.995 then return true end
+  return math.abs(newVal - oldVal) >= 0.008
+end
+
 local function SetVignetteAlphas(d, c)
-  dangerTex:SetAlpha(d)
-  cautionTex1:SetAlpha(c)
-  cautionTex2:SetAlpha(c)
+  if AlphaChanged(d, lastVigDanger) then
+    lastVigDanger = d
+    dangerTex:SetAlpha(d)
+  end
+  if AlphaChanged(c, lastVigCaution) then
+    lastVigCaution = c
+    cautionTex1:SetAlpha(c)
+    cautionTex2:SetAlpha(c)
+  end
   local show = (d > 0.005 or c > 0.005)
   if vignette:IsShown() ~= show then
     vignette:SetShown(show)
@@ -832,7 +911,10 @@ local function SetVignetteAlphas(d, c)
 end
 
 local function SetSoftAlpha(a)
-  softFrame:SetAlpha(a)
+  if AlphaChanged(a, lastSoftAlpha) then
+    lastSoftAlpha = a
+    softFrame:SetAlpha(a)
+  end
   local show = a > 0.005
   if softFrame:IsShown() ~= show then
     softFrame:SetShown(show)
@@ -847,7 +929,10 @@ local function ShowBarSample()
   bar:SetValue(0.65)
   curBarFill = 0.65
   curBarAlpha = opacity
-  barHolder:SetAlpha(opacity)
+  if AlphaChanged(opacity, lastBarAlpha) then
+    lastBarAlpha = opacity
+    barHolder:SetAlpha(opacity)
+  end
   if not barHolder:IsShown() then barHolder:Show() end
 end
 
@@ -858,7 +943,10 @@ local function ClearBarNow()
   end
   curBarFill, curBarAlpha = 0, 0
   bar:SetValue(0)
-  barHolder:SetAlpha(0)
+  if lastBarAlpha ~= 0 then
+    lastBarAlpha = 0
+    barHolder:SetAlpha(0)
+  end
   if barHolder:IsShown() then barHolder:Hide() end
 end
 
@@ -926,14 +1014,46 @@ local function ScanThreats()
   end
 end
 
-local function StopUpdate()
+local scanTicker = nil
+local EnsureAnim, EnsureScanTicker
+
+local function StopAnim()
   if onUpdateActive then
     onUpdateActive = false
     evFrame:SetScript("OnUpdate", nil)
   end
 end
 
+local function StopScanTicker()
+  if scanTicker then
+    scanTicker:Cancel()
+    scanTicker = nil
+  end
+end
+
+local function StopUpdate()
+  StopScanTicker()
+  StopAnim()
+end
+
 local lastBarName, lastBarDistRound, lastBarRadRound, lastBarExact
+
+local function OnScanTick()
+  if testMode > 0 then
+    EnsureAnim()
+    return
+  end
+  if not IsEnabled() or IsBlockedPlayerState() or (not HasTarget() and not next(trackedPlates)) then
+    targetLevel, targetFill, targetExact = 0, 0, false
+    ClearTrigger()
+    StopScanTicker()
+    return
+  end
+  ScanThreats()
+  if targetLevel > 0 or targetFill > 0 or curDanger > 0 or curCaution > 0 or curSoft > 0 or curBarAlpha > 0 then
+    EnsureAnim()
+  end
+end
 
 local function OnUpdate(_, elapsed)
   local dt = math.min(elapsed or 0, 0.1)
@@ -953,7 +1073,7 @@ local function OnUpdate(_, elapsed)
     if t >= 6.0 then
       testMode = 0
       if IsEnabled() and not IsBlockedPlayerState() and (HasTarget() or next(trackedPlates)) then
-        scanAcc = SCAN_INTERVAL
+        EnsureScanTicker(true)
       end
     elseif useBar then
       dName = "Timber Wolf"
@@ -982,11 +1102,6 @@ local function OnUpdate(_, elapsed)
       end
     end
   elseif IsEnabled() then
-    scanAcc = scanAcc + dt
-    if scanAcc >= SCAN_INTERVAL then
-      scanAcc = 0
-      ScanThreats()
-    end
     desiredLevel = targetLevel
     desiredFill = targetFill
     dName = triggerName
@@ -1000,8 +1115,9 @@ local function OnUpdate(_, elapsed)
   if testMode == 0 and desiredLevel == 0 and desiredFill == 0
     and curDanger == 0 and curCaution == 0 and curSoft == 0 and curBarAlpha == 0
     and not (useBar and unlocked) then
+    StopAnim()
     if not IsEnabled() or IsBlockedPlayerState() or (not HasTarget() and not next(trackedPlates)) then
-      StopUpdate()
+      StopScanTicker()
     end
     return
   end
@@ -1089,7 +1205,10 @@ local function OnUpdate(_, elapsed)
       if barAlphaGoal == 0 and curBarAlpha < 0.005 then curBarAlpha = 0 end
 
       bar:SetValue(curBarFill)
-      barHolder:SetAlpha(curBarAlpha)
+      if AlphaChanged(curBarAlpha, lastBarAlpha) then
+        lastBarAlpha = curBarAlpha
+        barHolder:SetAlpha(curBarAlpha)
+      end
       local showBar = curBarAlpha > 0.005
       if barHolder:IsShown() ~= showBar then
         barHolder:SetShown(showBar)
@@ -1102,17 +1221,40 @@ local function OnUpdate(_, elapsed)
 
   if testMode == 0 and curDanger == 0 and curCaution == 0 and curSoft == 0
       and (not useBar or (not barActive and (unlocked or curBarAlpha == 0))) then
+    StopAnim()
     if not IsEnabled() or IsBlockedPlayerState() or (not HasTarget() and not next(trackedPlates)) then
-      StopUpdate()
+      StopScanTicker()
     end
   end
 end
 
-local function EnsureRunning()
+EnsureAnim = function()
   if not onUpdateActive then
     onUpdateActive = true
     evFrame:SetScript("OnUpdate", OnUpdate)
   end
+end
+
+EnsureScanTicker = function(runNow)
+  if testMode > 0 then
+    EnsureAnim()
+    return
+  end
+  if not IsEnabled() or IsBlockedPlayerState() or (not HasTarget() and not next(trackedPlates)) then
+    StopScanTicker()
+    return
+  end
+  if not scanTicker and C_Timer and C_Timer.NewTicker then
+    scanTicker = C_Timer.NewTicker(SCAN_INTERVAL, OnScanTick)
+  elseif not scanTicker then
+    -- Fallback if C_Timer is unavailable.
+    EnsureAnim()
+  end
+  if runNow then OnScanTick() end
+end
+
+local function EnsureRunning(runNow)
+  EnsureScanTicker(runNow)
 end
 
 local function IsTrackablePlateUnit(unit)
@@ -1149,19 +1291,33 @@ evFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
   if event == "NAME_PLATE_UNIT_ADDED" then
     if Readable(arg1) and type(arg1) == "string" and IsTrackablePlateUnit(arg1) then
       trackedPlates[arg1] = true
-      if not IsBlockedPlayerState() then EnsureRunning() end
+      if not IsBlockedPlayerState() then EnsureRunning(false) end
     end
   elseif event == "NAME_PLATE_UNIT_REMOVED" then
     if Readable(arg1) and type(arg1) == "string" then
       trackedPlates[arg1] = nil
+      local guid = unitGuidByToken[arg1]
+      if guid then
+        unitGuidByToken[arg1] = nil
+        if unitCache[guid] then
+          unitCache[guid] = nil
+          unitCacheCount = math.max(0, unitCacheCount - 1)
+        end
+      end
+    end
+  elseif event == "UNIT_LEVEL" then
+    if Readable(arg1) and type(arg1) == "string" then
+      local guid = unitGuidByToken[arg1]
+      if guid and unitCache[guid] then
+        unitCache[guid].level = nil
+      end
     end
   elseif event == "UNIT_FACTION" then
     if Readable(arg1) and type(arg1) == "string" and arg1:sub(1, 9) == "nameplate" then
       if IsTrackablePlateUnit(arg1) then
         trackedPlates[arg1] = true
         if not IsBlockedPlayerState() then
-          scanAcc = SCAN_INTERVAL
-          EnsureRunning()
+          EnsureRunning(true)
         end
       else
         trackedPlates[arg1] = nil
@@ -1169,8 +1325,7 @@ evFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
     end
   elseif event == "PLAYER_TARGET_CHANGED" then
     if not IsBlockedPlayerState() and HasTarget() then
-      scanAcc = SCAN_INTERVAL
-      EnsureRunning()
+      EnsureRunning(true)
     end
   elseif event == "PLAYER_REGEN_DISABLED" then
     if testMode == 0 then
@@ -1178,15 +1333,15 @@ evFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
       StopUpdate()
     end
   elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
-    if HasTarget() or next(trackedPlates) then
-      scanAcc = SCAN_INTERVAL
-      EnsureRunning()
+    if not IsBlockedPlayerState() and (HasTarget() or next(trackedPlates)) then
+      EnsureRunning(true)
     end
   elseif event == "PLAYER_ENTERING_WORLD" then
+    ClearUnitCache()
+    RefreshInstanceState()
     RescanPlates()
     if not IsBlockedPlayerState() and (HasTarget() or next(trackedPlates)) then
-      scanAcc = SCAN_INTERVAL
-      EnsureRunning()
+      EnsureRunning(true)
     elseif testMode == 0 then
       ClearAllVisualsNow()
       StopUpdate()
@@ -1202,6 +1357,7 @@ local EVENTS = {
   "NAME_PLATE_UNIT_ADDED",
   "NAME_PLATE_UNIT_REMOVED",
   "UNIT_FACTION",
+  "UNIT_LEVEL",
   "PLAYER_TARGET_CHANGED",
   "PLAYER_REGEN_DISABLED",
   "PLAYER_REGEN_ENABLED",
@@ -1233,15 +1389,15 @@ function AG:ApplySettings()
 
   if IsEnabled() then
     BuildSteps()
+    RefreshInstanceState()
     for _, ev in ipairs(EVENTS) do
       pcall(evFrame.RegisterEvent, evFrame, ev)
     end
     RescanPlates()
     if testMode > 0 then
-      EnsureRunning()
+      EnsureAnim()
     elseif not IsBlockedPlayerState() and (HasTarget() or next(trackedPlates)) then
-      scanAcc = SCAN_INTERVAL
-      EnsureRunning()
+      EnsureRunning(true)
     else
       ClearAllVisualsNow()
       StopUpdate()
@@ -1249,6 +1405,7 @@ function AG:ApplySettings()
   else
     evFrame:UnregisterAllEvents()
     wipe(trackedPlates)
+    ClearUnitCache()
     targetLevel, targetFill, targetExact = 0, 0, false
     ClearTrigger()
     if testMode == 0 then
@@ -1268,11 +1425,10 @@ function AG:SetUnlocked(on)
   elseif not unlocked and testMode == 0 then
     -- Drop the "drag me" sample immediately, unless the bar is already showing a
     -- live threat (OnUpdate keeps that one). A fresh scan re-checks nearby mobs.
-    local liveBar = onUpdateActive and (targetFill > 0 or targetLevel > 0)
+    local liveBar = (scanTicker ~= nil or onUpdateActive) and (targetFill > 0 or targetLevel > 0)
     if not liveBar then ClearBarNow() end
     if IsEnabled() and not IsBlockedPlayerState() and (HasTarget() or next(trackedPlates)) then
-      scanAcc = SCAN_INTERVAL
-      EnsureRunning()
+      EnsureRunning(true)
     end
   end
 end
@@ -1288,7 +1444,7 @@ end
 function AG:Test()
   testStart = GetTime()
   testMode = 1
-  EnsureRunning()
+  EnsureAnim()
 end
 
 ---------------------------------------------------------------------------
@@ -1349,7 +1505,7 @@ function AG:Debug()
     STATE_NAMES[triggerLevel or 0] or "SAFE",
     targetFill or 0,
     plateCount,
-    tostring(onUpdateActive),
+    tostring(scanTicker ~= nil or onUpdateActive),
     tostring(lastSecret)
   ))
   print(string.format("  steps(%d): %s", #stepList, table.concat(stepList, ", ")))

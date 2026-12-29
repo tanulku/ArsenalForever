@@ -80,6 +80,18 @@ local createdOverlays = setmetatable({}, { __mode = "k" }) -- plate -> overlay
 local lastEvalMode = "idle"
 local testUnit, testPlate, testSeq, testFrame = nil, nil, 0, nil
 
+local function PlayGlow(ov)
+  if ov and ov.glowAnim and not ov.glowAnim:IsPlaying() then
+    ov.glowAnim:Play()
+  end
+end
+
+local function StopGlow(ov)
+  if ov and ov.glowAnim and ov.glowAnim:IsPlaying() then
+    ov.glowAnim:Stop()
+  end
+end
+
 local function SafeHidePlateMarker(plate)
   if not plate then return end
   if plate.IsForbidden then
@@ -88,6 +100,7 @@ local function SafeHidePlateMarker(plate)
   end
   local ov = plate.ArsenalExecuteMarker
   if ov then
+    StopGlow(ov)
     ov:SetAlpha(0)
     ov:Hide()
   end
@@ -137,7 +150,7 @@ local function BuildMarkerVisual(parent)
   fadeDown:SetToAlpha(0.50)
   fadeDown:SetDuration(0.45)
   fadeDown:SetOrder(2)
-  ag:Play()
+  -- Started on show (PlayGlow) and stopped on hide/remove/death (StopGlow).
 
   local icon = parent:CreateTexture(nil, "OVERLAY")
   icon:SetPoint("CENTER", parent, "CENTER", 0, 0)
@@ -200,6 +213,7 @@ local function EvaluateAlpha(unit, ov)
     if ok then
       local setOk = pcall(ov.SetAlpha, ov, alpha)
       if setOk then
+        PlayGlow(ov)
         lastEvalMode = "curve"
         return true
       end
@@ -212,11 +226,13 @@ local function EvaluateAlpha(unit, ov)
   if okHp and okMax and Readable(hp) and Readable(hpMax)
     and type(hp) == "number" and type(hpMax) == "number" and hpMax > 0 then
     local show = (hp > 0) and ((hp / hpMax) < (Threshold() / 100))
+    if show then PlayGlow(ov) else StopGlow(ov) end
     ov:SetAlpha(show and 1 or 0)
     lastEvalMode = "readable"
     return true
   end
 
+  StopGlow(ov)
   ov:SetAlpha(0)
   lastEvalMode = "unavailable"
   return false
@@ -267,6 +283,7 @@ local function RefreshUnit(unit)
 
   if not IsValidHostileLivingUnit(unit) then
     if plate.ArsenalExecuteMarker then
+      StopGlow(plate.ArsenalExecuteMarker)
       plate.ArsenalExecuteMarker:SetAlpha(0)
       plate.ArsenalExecuteMarker:Hide()
     end
@@ -285,6 +302,7 @@ local function RefreshHealthOnly(unit)
   if not ov then return end
   local okDead, dead = pcall(UnitIsDeadOrGhost, unit)
   if okDead and Readable(dead) and dead == true then
+    StopGlow(ov)
     ov:SetAlpha(0)
     return
   end
@@ -298,15 +316,47 @@ local function RefreshHealthOnly(unit)
   EvaluateAlpha(unit, ov)
 end
 
+local HEALTH_THROTTLE = 0.08
+local healthNextAt = {}
+local dirtyHealthUnits = {}
+local healthFlushPending = false
+
+local function FlushHealthUnits()
+  healthFlushPending = false
+  local now = GetTime()
+  local hasLater = false
+  for unit in pairs(dirtyHealthUnits) do
+    local due = healthNextAt[unit] or 0
+    if now >= due then
+      dirtyHealthUnits[unit] = nil
+      if activePlates[unit] then
+        healthNextAt[unit] = now + HEALTH_THROTTLE
+        RefreshHealthOnly(unit)
+      else
+        healthNextAt[unit] = nil
+      end
+    else
+      hasLater = true
+    end
+  end
+  if hasLater and not healthFlushPending and C_Timer and C_Timer.After then
+    healthFlushPending = true
+    C_Timer.After(HEALTH_THROTTLE, FlushHealthUnits)
+  end
+end
+
 local function HideAll()
   for plate, ov in pairs(createdOverlays) do
     local frame = ov or (plate and not (plate.IsForbidden and plate:IsForbidden()) and plate.ArsenalExecuteMarker)
     if frame then
+      StopGlow(frame)
       frame:SetAlpha(0)
       frame:Hide()
     end
   end
   wipe(activePlates)
+  wipe(healthNextAt)
+  wipe(dirtyHealthUnits)
 end
 
 local function RescanAll()
@@ -339,9 +389,22 @@ evFrame:SetScript("OnEvent", function(_, event, arg1)
     local plate = activePlates[arg1] or PlateFor(arg1)
     SafeHidePlateMarker(plate)
     activePlates[arg1] = nil
+    healthNextAt[arg1] = nil
+    dirtyHealthUnits[arg1] = nil
   elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
     if Readable(arg1) and activePlates[arg1] then
-      RefreshHealthOnly(arg1)
+      local now = GetTime()
+      if not (C_Timer and C_Timer.After) or now >= (healthNextAt[arg1] or 0) then
+        healthNextAt[arg1] = now + HEALTH_THROTTLE
+        dirtyHealthUnits[arg1] = nil
+        RefreshHealthOnly(arg1)
+      else
+        dirtyHealthUnits[arg1] = true
+        if not healthFlushPending then
+          healthFlushPending = true
+          C_Timer.After(math.max(0.01, (healthNextAt[arg1] or now) - now), FlushHealthUnits)
+        end
+      end
     end
   elseif event == "UNIT_FACTION" then
     if Readable(arg1) and (activePlates[arg1] or (type(arg1) == "string" and arg1:sub(1, 9) == "nameplate")) then
@@ -545,7 +608,10 @@ function E:Test()
   local seq = testSeq
 
   -- Hide previous standalone preview or plate overlay before showing a new one.
-  if testFrame then testFrame:Hide() end
+  if testFrame then
+    if testFrame.marker then StopGlow(testFrame.marker) end
+    testFrame:Hide()
+  end
   if testUnit or testPlate then
     local oldUnit, oldPlate = testUnit, testPlate
     testUnit, testPlate = nil, nil
@@ -564,6 +630,7 @@ function E:Test()
     testPlate = targetPlate
     local ov = GetOrCreateOverlay(targetPlate)
     AnchorOverlay(ov, targetPlate)
+    PlayGlow(ov)
     ov:Show()
     ov:SetAlpha(1)
     if not IsEnabled() then evFrame:RegisterEvent("NAME_PLATE_UNIT_REMOVED") end
@@ -582,10 +649,12 @@ function E:Test()
   end
 
   local f = EnsureTestFrame()
+  if f.marker then PlayGlow(f.marker) end
   f:Show()
   UpdateTestPreviewVisual()
   C_Timer.After(5, function()
     if seq ~= testSeq then return end
+    if f.marker then StopGlow(f.marker) end
     f:Hide()
   end)
 end

@@ -126,6 +126,8 @@ local function FetchItemMeta(id, link)
   return name, icon, spellName, spellID
 end
 
+local notTorchID = {}
+
 local function ScanBags()
   local prevHas = hasTorch
   local prevID = torchID
@@ -137,10 +139,12 @@ local function ScanBags()
     local id = SlotItemID(torchBag, torchSlot)
     if id == TORCH_ITEM_ID then
       found, fBag, fSlot, fID, fLink = true, torchBag, torchSlot, id, SlotItemLink(torchBag, torchSlot)
-    elseif id then
+    elseif id and not notTorchID[id] then
       local link = SlotItemLink(torchBag, torchSlot)
       if LinkMatchesTorch(link) then
         found, fBag, fSlot, fID, fLink = true, torchBag, torchSlot, id, link
+      elseif link then
+        notTorchID[id] = true
       end
     end
   end
@@ -152,11 +156,13 @@ local function ScanBags()
         if id == TORCH_ITEM_ID then
           found, fBag, fSlot, fID, fLink = true, bag, slot, id, SlotItemLink(bag, slot)
           break
-        elseif id then
+        elseif id and not notTorchID[id] then
           local link = SlotItemLink(bag, slot)
           if LinkMatchesTorch(link) then
             found, fBag, fSlot, fID, fLink = true, bag, slot, id, link
             break
+          elseif link then
+            notTorchID[id] = true
           end
         end
       end
@@ -648,6 +654,22 @@ local activeEvents = {
 }
 local activeUnitEvents = { "UNIT_AURA", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_CHANNEL_STOP" }
 
+local syncPending = false
+local function ScheduleSync()
+  if syncPending then return end
+  if not (C_Timer and C_Timer.After) then
+    Sync()
+    return
+  end
+  syncPending = true
+  C_Timer.After(0.1, function()
+    syncPending = false
+    if ns.db and ns.db.torchHelper then
+      Sync()
+    end
+  end)
+end
+
 local events = CreateFrame("Frame")
 events:SetScript("OnEvent", function(_, event)
   if event == "PLAYER_REGEN_ENABLED" then
@@ -655,8 +677,10 @@ events:SetScript("OnEvent", function(_, event)
     previewPendingSync = false
     if bindingsDirty then ApplyBindings() end
     SyncEvents()
+    syncPending = false
     Sync()
   elseif event == "PLAYER_REGEN_DISABLED" then
+    syncPending = false
     CancelWait()
   elseif event == "BAG_UPDATE_DELAYED" then
     local changed = ScanBags()
@@ -669,12 +693,17 @@ events:SetScript("OnEvent", function(_, event)
       NotifyUI()
     end
     if ns.db and ns.db.torchHelper then
+      syncPending = false
       Sync()
     end
   elseif event == "ZONE_CHANGED_NEW_AREA" or event == "ZONE_CHANGED_INDOORS" or event == "ZONE_CHANGED" then
     dismissed = false
+    syncPending = false
     Sync()
+  elseif event == "UNIT_AURA" then
+    ScheduleSync()
   else
+    syncPending = false
     Sync()
   end
 end)

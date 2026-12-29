@@ -193,7 +193,16 @@ function Estimator:update(now, dt, lo, hi, sp, px, py, still, mine)
         fixes[#fixes + 1] = { cx, cy, at + Estimator.REACH }
       end
       if self.tx then
-        if #self.fixes > 1 then self:solve() else self:pin(px, py, at) end
+        if #self.fixes > 1 then
+          if not self.lastSolveT or (t - self.lastSolveT) >= 0.5 then
+            self.lastSolveT = t
+            self:solve()
+          else
+            self:pin(px, py, at)
+          end
+        else
+          self:pin(px, py, at)
+        end
       elseif self.vx then
         -- First fix: we cross the boundary moving straight along the line, so the target is
         -- ahead of us when we close in and behind us when we back off.
@@ -242,7 +251,7 @@ end
 -- point on the line you ran along can't move off it that way, so the solve also starts from a
 -- point to each side of it and from its mirror image across that line, and keeps the best fit.
 local function fit(fixes, tx, ty)
-  local err
+  local err, prevErr
   for step = 1, 6 do
     local a, b, c, gx, gy = Estimator.DAMP, 0, Estimator.DAMP, 0, 0
     err = 0
@@ -258,7 +267,11 @@ local function fit(fixes, tx, ty)
     end
     local det = a * c - b * b
     if step == 6 or det < 1e-9 then break end
-    tx, ty = tx - (c * gx - b * gy) / det, ty - (a * gy - b * gx) / det
+    if prevErr and math.abs(prevErr - err) < 1e-4 then break end
+    prevErr = err
+    local sx, sy = (c * gx - b * gy) / det, (a * gy - b * gx) / det
+    tx, ty = tx - sx, ty - sy
+    if (sx * sx + sy * sy) < 1e-8 then break end
   end
   return tx, ty, err
 end

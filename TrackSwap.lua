@@ -225,6 +225,11 @@ local function StartTickerIfNeeded()
   if not (ns.db and ns.db.trackSwap) then return end
   if blockedByClient or timerUnsupported then return end
   if not (hasHerb and hasMine) then return end
+  if InCombatLockdown and InCombatLockdown() then return end
+  if UnitIsDeadOrGhost then
+    local ok, dead = pcall(UnitIsDeadOrGhost, "player")
+    if ok and Readable(dead) and dead == true then return end
+  end
   if not (C_Timer and C_Timer.NewTicker) then return end
   local interval = ClampInterval(ns.db.trackSwapInterval)
   ticker = C_Timer.NewTicker(interval, Step)
@@ -241,6 +246,11 @@ local function SyncTrackEvents()
     pcall(events.RegisterEvent, events, "MINIMAP_UPDATE_TRACKING")
     pcall(events.RegisterEvent, events, "ADDON_ACTION_BLOCKED")
     pcall(events.RegisterEvent, events, "PLAYER_ENTERING_WORLD")
+    pcall(events.RegisterEvent, events, "PLAYER_REGEN_DISABLED")
+    pcall(events.RegisterEvent, events, "PLAYER_REGEN_ENABLED")
+    pcall(events.RegisterEvent, events, "PLAYER_DEAD")
+    pcall(events.RegisterEvent, events, "PLAYER_ALIVE")
+    pcall(events.RegisterEvent, events, "PLAYER_UNGHOST")
   end
 end
 
@@ -255,6 +265,14 @@ events:SetScript("OnEvent", function(_, event, arg1)
         ns.Print("WoW Forever requires a keypress for tracking swaps here; automatic timer paused. You can bind a macro with /click ArsenalForeverTrackBtn instead.")
       end
     end
+    return
+  end
+  if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_DEAD" then
+    StopTicker()
+    return
+  end
+  if event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
+    StartTickerIfNeeded()
     return
   end
   if event == "MINIMAP_UPDATE_TRACKING" and GetTime() - lastTryAt < 0.2 then

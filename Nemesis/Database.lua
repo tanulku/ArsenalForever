@@ -106,9 +106,12 @@ local function IndexRemove(rec)
   end
 end
 
+local totalsCache
+
 function Ledger:BuildIndex()
   wipe(byGUID)
   wipe(byName)
+  totalsCache = nil
   for _, rec in pairs(self:Enemies()) do IndexAdd(rec) end
 end
 
@@ -144,12 +147,35 @@ function Ledger:FindByName(text, synthetic)
   if not text or text == "" then return out end
   local q = text:lower()
   local base = q:match("^([^%-]+)%-") or q
-  for _, rec in pairs(self:Enemies()) do
+  local function MatchRec(rec)
+    if not rec then return false end
     local n = (not rec.synthetic == not synthetic) and rec.name and rec.name:lower()
     local full = rec.realm and rec.realm ~= "" and n and (n .. "-" .. rec.realm:lower()) or nil
     local spaced = rec.realm and rec.realm ~= "" and n and (n .. " " .. rec.realm:lower()) or nil
-    if rec.key:lower() == q or q == full or q == spaced or (n == q) or (n == base and not full) then
-      out[#out + 1] = rec
+    return rec.key:lower() == q or q == full or q == spaced or (n == q) or (n == base and not full)
+  end
+  local seen = {}
+  local indexed = byName[base]
+  if indexed then
+    for key in pairs(indexed) do
+      local rec = self:Get(key)
+      if MatchRec(rec) then
+        seen[key] = true
+        out[#out + 1] = rec
+      end
+    end
+  end
+  local direct = self:Get(text)
+  if direct and not seen[direct.key] and MatchRec(direct) then
+    seen[direct.key] = true
+    out[#out + 1] = direct
+  end
+  -- Fallback scan only if indexed lookup missed and query could match a key/realm/prefix form.
+  if #out == 0 and (q:find("-", 1, true) or q:find(":", 1, true) or q:find(" ", 1, true)) then
+    for key, rec in pairs(self:Enemies()) do
+      if not seen[key] and MatchRec(rec) then
+        out[#out + 1] = rec
+      end
     end
   end
   return out
@@ -197,15 +223,25 @@ end
 
 local INFO_FIELDS = { "faction", "race", "class", "level" }
 -- Fills only the fields the client actually provided; never erases data.
+-- Returns true if any field on the record actually changed.
 function Ledger:UpdateInfo(rec, info)
+  local changed = false
   for _, f in ipairs(INFO_FIELDS) do
-    if info[f] ~= nil then rec[f] = info[f] end
+    if info[f] ~= nil and rec[f] ~= info[f] then
+      rec[f] = info[f]
+      changed = true
+    end
   end
-  if info.realm and info.realm ~= "" and (not rec.realm or rec.realm == "") then rec.realm = info.realm end
+  if info.realm and info.realm ~= "" and (not rec.realm or rec.realm == "") then
+    rec.realm = info.realm
+    changed = true
+  end
   if info.guid and not rec.guid then
     rec.guid = info.guid
     byGUID[info.guid] = rec.key
+    changed = true
   end
+  return changed
 end
 
 -- Finds the record that corresponds to legitimately observed `info`
@@ -265,11 +301,13 @@ function Ledger:Remove(key)
   if not rec then return false end
   IndexRemove(rec)
   self:Enemies()[key] = nil
+  totalsCache = nil
   ns:Fire("LEDGER_CHANGED", key, "removed")
   return true
 end
 
 function Ledger:Changed(rec, reason)
+  totalsCache = nil
   ns:Fire("LEDGER_CHANGED", rec and rec.key, reason)
 end
 
@@ -282,15 +320,19 @@ end
 -- Totals exclude synthetic test records. `deaths` counts your deaths, not
 -- per-enemy credits, so a 3-player gank adds one.
 function Ledger:Totals()
-  local t = { enemies = 0, deaths = ns.char and ns.char.pvpDeaths or 0, revenge = 0, top = nil }
-  for _, rec in pairs(self:Enemies()) do
-    if not rec.synthetic then
-      t.enemies = t.enemies + 1
-      t.revenge = t.revenge + (rec.revengeKills or 0)
-      if not t.top or rec.hateScore > t.top.hateScore then t.top = rec end
+  if not totalsCache then
+    local t = { enemies = 0, deaths = 0, revenge = 0, top = nil }
+    for _, rec in pairs(self:Enemies()) do
+      if not rec.synthetic then
+        t.enemies = t.enemies + 1
+        t.revenge = t.revenge + (rec.revengeKills or 0)
+        if not t.top or rec.hateScore > t.top.hateScore then t.top = rec end
+      end
     end
+    totalsCache = t
   end
-  return t
+  totalsCache.deaths = ns.char and ns.char.pvpDeaths or 0
+  return totalsCache
 end
 
 function Ledger:PurgeSynthetic()
@@ -302,7 +344,10 @@ function Ledger:PurgeSynthetic()
       n = n + 1
     end
   end
-  if n > 0 then ns:Fire("LEDGER_CHANGED", nil, "purged") end
+  if n > 0 then
+    totalsCache = nil
+    ns:Fire("LEDGER_CHANGED", nil, "purged")
+  end
   return n
 end
 

@@ -47,7 +47,34 @@ local function ClassSortKey(rec)
   return c and c:lower() or nil
 end
 
+local derivedCache = {}
+local cachedFilterOpts, filterOptsDirty = nil, true
+local lastSortKey, lastSortDir, lastFilterKey
+
+local function GetDerived(rec)
+  local d = derivedCache[rec]
+  if not d then
+    local nameLow = ns.DisplayName(rec):lower()
+    local notes = rec.notes
+    d = {
+      nameLow = nameLow,
+      hay = (notes and notes ~= "") and (nameLow .. " " .. notes:lower()) or nameLow,
+    }
+    derivedCache[rec] = d
+  end
+  return d
+end
+
+local function InvalidateDerived()
+  wipe(derivedCache)
+  filterOptsDirty = true
+  cachedFilterOpts = nil
+end
+
 local function FilterOptions()
+  if cachedFilterOpts and not filterOptsDirty then
+    return cachedFilterOpts
+  end
   local opts = {
     { value = "ALL", text = L["All"] },
     { value = "NEMESIS", text = L["Nemesis+"] },
@@ -64,14 +91,15 @@ local function FilterOptions()
   for _, cls in ipairs(sorted) do
     opts[#opts + 1] = { value = "CLASS:" .. cls, text = ns.ClassName(cls) }
   end
+  cachedFilterOpts = opts
+  filterOptsDirty = false
   return opts
 end
 
 local function Passes(rec, zone)
   local q = state.search
   if q ~= "" then
-    local hay = ns.DisplayName(rec):lower() .. " " .. (rec.notes or ""):lower()
-    if not hay:find(q, 1, true) then return false end
+    if not GetDerived(rec).hay:find(q, 1, true) then return false end
   end
   local f = state.filter
   if f == "NEMESIS" then return ns.Rankings:AtLeast(rec.rank, "NEMESIS") end
@@ -84,44 +112,52 @@ end
 
 local function Sorted()
   local zone = ns.CurrentZone()
-  local out = {}
-  for _, rec in pairs(ns.Ledger:Enemies()) do
-    if Passes(rec, zone) then out[#out + 1] = rec end
-  end
   local value = SORT_VALUE[state.sort]
   local byClass = state.sort == "CLASS"
   local asc = state.sortDir == "ASC"
-  table.sort(out, function(a, b)
-    local ap, bp = a.pinned and true or false, b.pinned and true or false
-    if ap ~= bp then return ap end
-    if value then
-      local va, vb = value(a), value(b)
-      if va ~= vb then
-        if state.sort == "LEVEL" then
-          if va <= 0 then return false end
-          if vb <= 0 then return true end
-        end
-        if asc then return va < vb else return va > vb end
-      end
-      local ha, hb = a.hateScore or 0, b.hateScore or 0
-      if ha ~= hb then return ha > hb end
-    elseif byClass then
-      local ca, cb = ClassSortKey(a), ClassSortKey(b)
-      if ca ~= cb then
-        if not ca then return false end
-        if not cb then return true end
-        if asc then return ca < cb else return ca > cb end
-      end
-      local ha, hb = a.hateScore or 0, b.hateScore or 0
-      if ha ~= hb then return ha > hb end
+  local isLevel = state.sort == "LEVEL"
+  local isName = state.sort == "NAME"
+  local decorated = {}
+  for _, rec in pairs(ns.Ledger:Enemies()) do
+    if Passes(rec, zone) then
+      decorated[#decorated + 1] = {
+        rec = rec,
+        pinned = rec.pinned and true or false,
+        val = value and value(rec) or nil,
+        cls = byClass and ClassSortKey(rec) or nil,
+        hate = rec.hateScore or 0,
+        nameLow = GetDerived(rec).nameLow,
+        key = rec.key,
+      }
     end
-    local an, bn = ns.DisplayName(a):lower(), ns.DisplayName(b):lower()
-    if an ~= bn then
-      if state.sort == "NAME" and not asc then return an > bn end
-      return an < bn
+  end
+  table.sort(decorated, function(a, b)
+    if a.pinned ~= b.pinned then return a.pinned end
+    if value then
+      if a.val ~= b.val then
+        if isLevel then
+          if a.val <= 0 then return false end
+          if b.val <= 0 then return true end
+        end
+        if asc then return a.val < b.val else return a.val > b.val end
+      end
+      if a.hate ~= b.hate then return a.hate > b.hate end
+    elseif byClass then
+      if a.cls ~= b.cls then
+        if not a.cls then return false end
+        if not b.cls then return true end
+        if asc then return a.cls < b.cls else return a.cls > b.cls end
+      end
+      if a.hate ~= b.hate then return a.hate > b.hate end
+    end
+    if a.nameLow ~= b.nameLow then
+      if isName and not asc then return a.nameLow > b.nameLow end
+      return a.nameLow < b.nameLow
     end
     return a.key < b.key
   end)
+  local out = {}
+  for i = 1, #decorated do out[i] = decorated[i].rec end
   return out
 end
 
@@ -139,7 +175,7 @@ function Main:Mount(parent)
   search:SetPoint("LEFT", searchLabel, "RIGHT", 6, 0)
   search:SetScript("OnTextChanged", function(self)
     state.search = ns.Trim(self:GetText()):lower()
-    Main:Refresh()
+    ns:Throttle("main-refresh", 0.2, function() Main:Refresh() end)
   end)
   search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
 
@@ -220,8 +256,15 @@ function Main:Refresh()
   container.list:SetSelected(self.selected)
   container.list:SetSort(state.sort, state.sortDir)
   container.details:SetRecord(ns.Ledger:Get(self.selected))
-  container.sortButton:Refresh()
-  container.filterButton:Refresh()
+  if lastSortKey ~= state.sort or lastSortDir ~= state.sortDir then
+    lastSortKey, lastSortDir = state.sort, state.sortDir
+    container.sortButton:Refresh(false)
+  end
+  if lastFilterKey ~= state.filter or filterOptsDirty then
+    local needRebuild = filterOptsDirty
+    lastFilterKey = state.filter
+    container.filterButton:Refresh(needRebuild)
+  end
 
   local t = ns.Ledger:Totals()
   container.footer:SetText(string.format(L["Killed you: %d     Revenge kills: %d     Enemies: %d"],
@@ -250,6 +293,7 @@ function Main:Toggle()
 end
 
 ns:Listen("LEDGER_CHANGED", function()
+  InvalidateDerived()
   if container and container:IsVisible() then
     ns:Throttle("main-refresh", ns.Const.UI_REFRESH_THROTTLE, function() Main:Refresh() end)
   end

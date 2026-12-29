@@ -80,6 +80,7 @@ local wasInDungeon = false
 local bossTrackFrame = nil
 local resetHooked = false
 local headerAlpha, headerTarget = 0, 0
+local StopTicker
 
 -- Unified World / Cave / Dungeon state
 local viewMode = "world"
@@ -646,6 +647,7 @@ RenderActiveDungeon = function()
   if not (win and mapCanvas and ns.DungeonRenderer and activeDungeon) then return end
   viewMode = "dungeon"
   activeCave = nil
+  if StopTicker then StopTicker() end
   F.HideWorldLayers()
   local floor = activeDungeon.floors and activeDungeon.floors[activeFloor]
   curAspect = (floor and floor.aspect) or CFG.DEFAULT_ASPECT
@@ -1732,10 +1734,11 @@ local function RenderGatherNodes(mapKey, cw, ch)
       p.gatherType = meta.type
       p.gatherDiff = diffLbl
       p.gatherR, p.gatherG, p.gatherB = r, g, b
-      p.gatherX, p.gatherY = entry.x, entry.y
+      local ex, ey = item.x or entry.x, item.y or entry.y
+      p.gatherX, p.gatherY = ex, ey
 
       p:ClearAllPoints()
-      p:SetPoint("CENTER", mapCanvas, "TOPLEFT", entry.x * cw, -entry.y * ch)
+      p:SetPoint("CENTER", mapCanvas, "TOPLEFT", ex * cw, -ey * ch)
       p:Show()
     end
   end
@@ -2212,19 +2215,73 @@ function F.CaveSmoothOnUpdate(_, elapsed)
   UpdateCavePlayerPinOnly()
 end
 
+local function StopCaveSmoothTicker()
+  if CAVE_UI.smoothTicker then
+    CAVE_UI.smoothTicker:Cancel()
+    CAVE_UI.smoothTicker = nil
+  end
+  if CAVE_UI.smoothFrame then
+    CAVE_UI.smoothFrame:SetScript("OnUpdate", nil)
+  end
+end
+
 SetCaveSmoothActive = function(on)
+  StopCaveSmoothTicker()
   if on then
-    if not CAVE_UI.smoothFrame then
-      CAVE_UI.smoothFrame = CreateFrame("Frame")
+    if C_Timer and C_Timer.NewTicker then
+      CAVE_UI.smoothTicker = C_Timer.NewTicker(0.1, UpdateCavePlayerPinOnly)
+    else
+      if not CAVE_UI.smoothFrame then
+        CAVE_UI.smoothFrame = CreateFrame("Frame")
+      end
+      CAVE_UI.smoothAccum = 0
+      CAVE_UI.smoothFrame:SetScript("OnUpdate", F.CaveSmoothOnUpdate)
     end
-    CAVE_UI.smoothAccum = 0
-    CAVE_UI.smoothFrame:SetScript("OnUpdate", F.CaveSmoothOnUpdate)
   else
-    if CAVE_UI.smoothFrame then
-      CAVE_UI.smoothFrame:SetScript("OnUpdate", nil)
-    end
     CAVE_UI.lastPinX, CAVE_UI.lastPinY, CAVE_UI.lastFacing = nil, nil, nil
   end
+end
+
+local lastPlayerPinX, lastPlayerPinY, lastPlayerPinCW, lastPlayerPinCH, lastPlayerPinRot
+
+local function UpdateGroupPin(idx, unit, ux, uy, cw, ch, size)
+  local p = POOL.group[idx]
+  if not p then
+    p = CreateFrame("Frame", nil, mapCanvas)
+    p:SetSize(size, size)
+    p:SetFrameLevel(mapCanvas:GetFrameLevel() + 5)
+    local dot = p:CreateTexture(nil, "ARTWORK")
+    dot:SetAllPoints()
+    dot:SetTexture(CFG.DOT_TEX)
+    p.dot = dot
+    POOL.group[idx] = p
+  elseif p._gsize ~= size then
+    p:SetSize(size, size)
+  end
+  p._gsize = size
+  local r, g, b = ClassColor(unit)
+  if p._gr ~= r or p._gg ~= g or p._gb ~= b then
+    p._gr, p._gg, p._gb = r, g, b
+    p.dot:SetVertexColor(r, g, b, 1)
+  end
+  local qx = math.floor(ux * 2000 + 0.5)
+  local qy = math.floor(uy * 2000 + 0.5)
+  local qcw = math.floor(cw + 0.5)
+  local qch = math.floor(ch + 0.5)
+  if p._gx ~= qx or p._gy ~= qy or p._gcw ~= qcw or p._gch ~= qch then
+    p._gx, p._gy, p._gcw, p._gch = qx, qy, qcw, qch
+    p:ClearAllPoints()
+    p:SetPoint("CENTER", mapCanvas, "TOPLEFT", ux * cw, -uy * ch)
+  end
+  if not p:IsShown() then p:Show() end
+end
+
+local function HideUnusedGroupPins(used)
+  for i = used + 1, #POOL.group do
+    local p = POOL.group[i]
+    if p and p:IsShown() then p:Hide() end
+  end
+  F.groupPinsShown = used > 0
 end
 
 RenderActiveCave = function()
@@ -2234,6 +2291,7 @@ RenderActiveCave = function()
   viewMode = "cave"
   lastCoordKey = nil
   CAVE_UI.lastPinX, CAVE_UI.lastPinY, CAVE_UI.lastFacing = nil, nil, nil
+  lastPlayerPinX, lastPlayerPinY, lastPlayerPinCW, lastPlayerPinCH, lastPlayerPinRot = nil, nil, nil, nil, nil
   if playerPin then playerPin:SetSize(28, 28) end
   if headerTitle then
     if #activeCave.floors > 1 and fl.name and fl.name ~= activeCave.name then
@@ -2252,24 +2310,40 @@ RenderActiveCave = function()
   F.RenderCaveTiles(fl)
   F.UpdateCaveFloorBar()
   SetCaveSmoothActive(true)
+  if win:IsShown() and not ticker then F.StartTicker() end
   UpdateCavePositions(true)
 end
 
 UpdateCavePositions = function(skipAutoCheck)
   if not (win and win:IsShown() and mapCanvas and activeCave and ns.CaveData) then return end
+  local curFl = activeCave.floors and (activeCave.floors[activeCaveFloor] or activeCave.floors[1])
   if not skipAutoCheck and followPlayer then
-    local cave, cFloor, hasArt = CurrentPlayerCave()
-    if not cave or not hasArt then
-      activeCave = nil
-      HideCaveFloorBar()
-      SetCaveSmoothActive(false)
-      ShowPlayerMap()
-      return
-    elseif cave ~= activeCave then
-      activeCave = cave
-      activeCaveFloor = cFloor or 1
-      RenderActiveCave()
-      return
+    local stillInside = false
+    if curFl and UnitPosition then
+      local okP, pX, pY, _, pMap = pcall(UnitPosition, "player")
+      pX = okP and CleanNum(pX) or nil
+      pY = okP and CleanNum(pY) or nil
+      pMap = okP and CleanNum(pMap) or nil
+      if pX and pY and pMap == activeCave.worldMap
+          and curFl.minX and curFl.maxX and curFl.minY and curFl.maxY
+          and pX >= curFl.minX and pX <= curFl.maxX and pY >= curFl.minY and pY <= curFl.maxY then
+        stillInside = true
+      end
+    end
+    if not stillInside then
+      local cave, cFloor, hasArt = CurrentPlayerCave()
+      if not cave or not hasArt then
+        activeCave = nil
+        HideCaveFloorBar()
+        SetCaveSmoothActive(false)
+        ShowPlayerMap()
+        return
+      elseif cave ~= activeCave then
+        activeCave = cave
+        activeCaveFloor = cFloor or 1
+        RenderActiveCave()
+        return
+      end
     end
   end
 
@@ -2279,7 +2353,7 @@ UpdateCavePositions = function(skipAutoCheck)
   if cw <= 0 or ch <= 0 then return end
 
   local px, py
-  if skipAutoCheck or not (CAVE_UI.smoothFrame and CAVE_UI.smoothFrame:GetScript("OnUpdate")) then
+  if skipAutoCheck or not (CAVE_UI.smoothTicker ~= nil or (CAVE_UI.smoothFrame and CAVE_UI.smoothFrame:GetScript("OnUpdate"))) then
     px, py = UpdateCavePlayerPinOnly()
   else
     px, py = CAVE_UI.lastPinX, CAVE_UI.lastPinY
@@ -2298,10 +2372,12 @@ UpdateCavePositions = function(skipAutoCheck)
   end
 
   -- Live party / raid member dots inside the same open-world cave
-  HideGroupPins()
   local inRaid = F.SafeBool(IsInRaid)
   local inGroup = F.SafeBool(IsInGroup)
-  if not (inRaid or inGroup) or not UnitPosition then return end
+  if not (inRaid or inGroup) or not UnitPosition then
+    HideUnusedGroupPins(0)
+    return
+  end
 
   local prefix = inRaid and "raid" or "party"
   local count = inRaid and (GetNumGroupMembers and CleanNum(GetNumGroupMembers()) or 0) or 4
@@ -2317,27 +2393,12 @@ UpdateCavePositions = function(skipAutoCheck)
         local ux, uy = ns.CaveData:WorldToMap(fl, uX, uY)
         if ux and uy and ux >= 0 and ux <= 1 and uy >= 0 and uy <= 1 then
           used = used + 1
-          local p = POOL.group[used]
-          if not p then
-            p = CreateFrame("Frame", nil, mapCanvas)
-            p:SetSize(9, 9)
-            p:SetFrameLevel(mapCanvas:GetFrameLevel() + 5)
-            local dot = p:CreateTexture(nil, "ARTWORK")
-            dot:SetAllPoints()
-            dot:SetTexture(CFG.DOT_TEX)
-            p.dot = dot
-            POOL.group[used] = p
-          end
-          local r, g, b = ClassColor(unit)
-          p.dot:SetVertexColor(r, g, b, 1)
-          p:ClearAllPoints()
-          p:SetPoint("CENTER", mapCanvas, "TOPLEFT", ux * cw, -uy * ch)
-          p:Show()
-          F.groupPinsShown = true
+          UpdateGroupPin(used, unit, ux, uy, cw, ch, 9)
         end
       end
     end
   end
+  HideUnusedGroupPins(used)
 end
 
 local function UpdatePositions(forceLive)
@@ -2423,25 +2484,39 @@ local function UpdatePositions(forceLive)
 
   -- Fallback Lua pins (open world only when UnitPositionFrame isn't available).
   if px and py then
-    playerPin:ClearAllPoints()
-    playerPin:SetPoint("CENTER", mapCanvas, "TOPLEFT", px * cw, -py * ch)
+    local qx = math.floor(px * 2000 + 0.5)
+    local qy = math.floor(py * 2000 + 0.5)
+    local qcw = math.floor(cw + 0.5)
+    local qch = math.floor(ch + 0.5)
+    if lastPlayerPinX ~= qx or lastPlayerPinY ~= qy or lastPlayerPinCW ~= qcw or lastPlayerPinCH ~= qch then
+      lastPlayerPinX, lastPlayerPinY, lastPlayerPinCW, lastPlayerPinCH = qx, qy, qcw, qch
+      playerPin:ClearAllPoints()
+      playerPin:SetPoint("CENTER", mapCanvas, "TOPLEFT", px * cw, -py * ch)
+    end
     if GetPlayerFacing and playerPin.tex and playerPin.tex.SetRotation then
       local okF, facing = pcall(GetPlayerFacing)
       facing = okF and CleanNum(facing) or nil
       if facing then
-        pcall(playerPin.tex.SetRotation, playerPin.tex, facing)
+        local qr = math.floor(facing * 50 + 0.5)
+        if lastPlayerPinRot ~= qr then
+          lastPlayerPinRot = qr
+          pcall(playerPin.tex.SetRotation, playerPin.tex, facing)
+        end
       end
     end
-    playerPin:Show()
+    if not playerPin:IsShown() then playerPin:Show() end
   else
-    playerPin:Hide()
+    lastPlayerPinX, lastPlayerPinY, lastPlayerPinCW, lastPlayerPinCH, lastPlayerPinRot = nil, nil, nil, nil, nil
+    if playerPin:IsShown() then playerPin:Hide() end
   end
 
   -- Party / Raid member dots (secret-safe)
-  HideGroupPins()
   local inRaid = F.SafeBool(IsInRaid)
   local inGroup = F.SafeBool(IsInGroup)
-  if not (inRaid or inGroup) then return end
+  if not (inRaid or inGroup) then
+    HideUnusedGroupPins(0)
+    return
+  end
 
   local prefix = inRaid and "raid" or "party"
   local count = inRaid and (GetNumGroupMembers and CleanNum(GetNumGroupMembers()) or 0) or 4
@@ -2452,34 +2527,21 @@ local function UpdatePositions(forceLive)
       local ux, uy = UnitMapXY(viewingMapID, unit)
       if ux and uy then
         used = used + 1
-        local p = POOL.group[used]
-        if not p then
-          p = CreateFrame("Frame", nil, mapCanvas)
-          p:SetSize(8, 8)
-          p:SetFrameLevel(mapCanvas:GetFrameLevel() + 5)
-          local dot = p:CreateTexture(nil, "ARTWORK")
-          dot:SetAllPoints()
-          dot:SetTexture(CFG.DOT_TEX)
-          p.dot = dot
-          POOL.group[used] = p
-        end
-        local r, g, b = ClassColor(unit)
-        p.dot:SetVertexColor(r, g, b, 1)
-        p:ClearAllPoints()
-        p:SetPoint("CENTER", mapCanvas, "TOPLEFT", ux * cw, -uy * ch)
-        p:Show()
-        F.groupPinsShown = true
+        UpdateGroupPin(used, unit, ux, uy, cw, ch, 8)
       end
     end
   end
+  HideUnusedGroupPins(used)
 end
 
 local function SetViewingMap(mapID, isAuto)
   if not mapID then return false end
   viewMode = "world"
   activeCave = nil
+  lastPlayerPinX, lastPlayerPinY, lastPlayerPinCW, lastPlayerPinCH, lastPlayerPinRot = nil, nil, nil, nil, nil
   HideCaveFloorBar()
   SetCaveSmoothActive(false)
+  if win and win:IsShown() and not ticker then F.StartTicker() end
   if ns.DungeonRenderer then ns.DungeonRenderer:HideAll() end
   SyncDungeonHeaderAnchors()
   local candidate = mapID
@@ -2597,7 +2659,7 @@ ShowPlayerMap = function()
   end
 end
 
-local function StopTicker()
+StopTicker = function()
   if ticker then
     ticker:Cancel()
     ticker = nil
@@ -2606,6 +2668,7 @@ end
 
 function F.StartTicker()
   StopTicker()
+  if viewMode == "dungeon" or not (win and win:IsShown()) then return end
   if C_Timer and C_Timer.NewTicker then
     ticker = C_Timer.NewTicker(CFG.UPDATE_EVERY, UpdatePositions)
   end

@@ -168,6 +168,9 @@ end
 
 local casts = CreateFrame("Frame")
 local castEventsOn = false
+local pickDirty = true
+local lastPickState, lastPickHi, lastPickHostile, lastPickId
+local lastPickAt = -math.huge
 local function SyncCastEvents(on)
   on = on and true or false
   if on == castEventsOn then return end
@@ -175,15 +178,19 @@ local function SyncCastEvents(on)
   casts:UnregisterAllEvents()
   if not on then
     cdEventsOk = false
+    pickDirty = true
     return
   end
   pcall(casts.RegisterUnitEvent, casts, "UNIT_SPELLCAST_SUCCEEDED", "player")
   cdEventsOk = pcall(casts.RegisterEvent, casts, "SPELL_UPDATE_COOLDOWN")
+  pcall(casts.RegisterEvent, casts, "SPELL_UPDATE_USABLE")
   pcall(casts.RegisterEvent, casts, "SPELLS_CHANGED")
   pcall(casts.RegisterEvent, casts, "UPDATE_SHAPESHIFT_FORM")
+  pickDirty = true
 end
 casts:SetScript("OnEvent", function(_, event, _, _, spellID)
   wipe(cdEnd)
+  pickDirty = true
   if (event == "SPELLS_CHANGED" or event == "UPDATE_SHAPESHIFT_FORM")
     and ns.Priority and ns.Priority.InvalidateOverrides then
     ns.Priority:InvalidateOverrides()
@@ -280,8 +287,20 @@ local function Tick(dt)
   clock = GetTime()
   if ns.db.attach ~= "character" then Pin() end
   local lo, hi, state = ns.Range:Measure("target")
-  local pickId = (ns.db.icon ~= "off" and not TargetDead())
-    and ns.Priority:Pick(Ready, state, ns.Range.hostile, hi) or nil
+  local pickId
+  if ns.db.icon ~= "off" and not TargetDead() then
+    local hostile = ns.Range.hostile
+    if pickDirty or state ~= lastPickState or hi ~= lastPickHi or hostile ~= lastPickHostile
+        or (clock - lastPickAt) >= 0.5 then
+      pickDirty = false
+      lastPickState, lastPickHi, lastPickHostile, lastPickAt = state, hi, hostile, clock
+      lastPickId = ns.Priority:Pick(Ready, state, hostile, hi)
+    end
+    pickId = lastPickId
+  else
+    lastPickId = nil
+    pickDirty = true
+  end
   if pickId ~= shownIcon then
     shownIcon = pickId
     for _, f in ipairs(counters) do
@@ -503,6 +522,7 @@ function D:ApplySettings()
   if not frame then Build() end
   SyncCastEvents(ns.db and ns.db.icon ~= "off")
   SyncPlateEvents()
+  pickDirty = true
   frame:SetScale(ns.db.scale)
   local showYd = ns.db.showYd and not noData and shownText ~= "?"
   for _, f in ipairs(counters) do f.unit:SetShown(showYd) end
@@ -518,6 +538,7 @@ function D:Refresh()
   currentGUID = TargetGUID()
   est, validating = Recall(currentGUID)
   goal, shown, noData, acc, shownWhole = nil, nil, true, 0, nil
+  pickDirty = true
   local show = Wanted()
   Pin()
   frame:SetShown(show)

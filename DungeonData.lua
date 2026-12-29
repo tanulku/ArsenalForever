@@ -1429,8 +1429,8 @@ function DD:GetByCategory(category)
       end
     end
     table.sort(out, function(a, b)
-      local la = tonumber(tostring(a.levels or ""):match("^(%d+)")) or 999
-      local lb = tonumber(tostring(b.levels or ""):match("^(%d+)")) or 999
+      local la = a.levelNum or 999
+      local lb = b.levelNum or 999
       if la ~= lb then return la < lb end
       return (a.nameLow or "") < (b.nameLow or "")
     end)
@@ -1467,6 +1467,7 @@ local BY_INSTANCE_ID = {}
 local function IndexDungeon(d)
   BY_ID[d.id] = d
   d.nameLow = Normalize(d.name)
+  d.levelNum = tonumber(tostring(d.levels or ""):match("^(%d+)")) or 999
   if d.instanceID and d.instanceID > 0 then
     local bucket = BY_INSTANCE_ID[d.instanceID]
     if not bucket then

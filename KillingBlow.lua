@@ -23,40 +23,9 @@ local RULE_CRIMSON = { 0.482, 0.118, 0.118, 0.45 }
 local TITLE_COLOR = { 0.620, 0.071, 0.071 }
 local VICTIM_COLOR = { 0.122, 0.075, 0.039 }
 
-local banner = CreateFrame("Frame", "ArsenalForeverKillingBlow", UIParent, "BackdropTemplate")
-banner:SetSize(356, 84)
-banner:SetPoint("TOP", UIParent, "CENTER", 0, -160)
-banner:SetFrameStrata("FULLSCREEN_DIALOG")
-banner:SetFrameLevel(100)
-banner:EnableMouse(false)
-banner:SetBackdrop({
-  edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-  edgeSize = 24,
-  insets = { left = 6, right = 6, top = 6, bottom = 6 },
-})
-banner:SetBackdropBorderColor(unpack(BORDER_CRIMSON))
-banner:Hide()
-
-local page = CreateFrame("Frame", nil, banner)
-page:SetPoint("TOPLEFT", 6, -6)
-page:SetPoint("BOTTOMRIGHT", -6, 6)
-page:SetFrameLevel(math.max(0, banner:GetFrameLevel()))
-
-local base = page:CreateTexture(nil, "BACKGROUND", nil, 0)
-base:SetAllPoints()
-base:SetColorTexture(PARCHMENT[1], PARCHMENT[2], PARCHMENT[3], 1)
-
-if C_Texture and C_Texture.GetAtlasInfo then
-  for _, name in ipairs(PARCHMENT_ATLASES) do
-    local ok, info = pcall(C_Texture.GetAtlasInfo, name)
-    if ok and info then
-      local art = page:CreateTexture(nil, "BACKGROUND", nil, 1)
-      art:SetAllPoints()
-      pcall(art.SetAtlas, art, name)
-      break
-    end
-  end
-end
+local banner
+local elapsed = 0
+local issecret = ns.IsSecret or issecretvalue or function() return false end
 
 local function EdgeShade(parent, point, size, orientation, flip, alpha)
   local c = PARCHMENT_EDGE
@@ -80,72 +49,111 @@ local function EdgeShade(parent, point, size, orientation, flip, alpha)
   if not ok then t:SetColorTexture(c[1], c[2], c[3], alpha * 0.4) end
 end
 
-EdgeShade(page, "TOP", 24, "VERTICAL", false, 0.6)
-EdgeShade(page, "BOTTOM", 24, "VERTICAL", true, 0.6)
-EdgeShade(page, "LEFT", 36, "HORIZONTAL", true, 0.65)
-EdgeShade(page, "RIGHT", 36, "HORIZONTAL", false, 0.65)
+local function EnsureBanner()
+  if banner then return banner end
+  banner = CreateFrame("Frame", "ArsenalForeverKillingBlow", UIParent, "BackdropTemplate")
+  banner:SetSize(356, 84)
+  banner:SetPoint("TOP", UIParent, "CENTER", 0, -160)
+  banner:SetFrameStrata("FULLSCREEN_DIALOG")
+  banner:SetFrameLevel(100)
+  banner:EnableMouse(false)
+  banner:SetBackdrop({
+    edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+    edgeSize = 24,
+    insets = { left = 6, right = 6, top = 6, bottom = 6 },
+  })
+  banner:SetBackdropBorderColor(unpack(BORDER_CRIMSON))
+  banner:Hide()
 
-local function MakeFlankSkull(anchor, relAnchor, xOff)
-  local eyeBack = page:CreateTexture(nil, "ARTWORK", nil, 0)
-  eyeBack:SetTexture(GLOW_TEX)
-  eyeBack:SetBlendMode("BLEND")
-  eyeBack:SetVertexColor(0.72, 0.06, 0.05, 0.95)
-  eyeBack:SetSize(18, 16)
-  local skull = page:CreateTexture(nil, "OVERLAY")
-  if not pcall(skull.SetTexture, skull, SKULL_TEX, "CLAMP", "CLAMP", "TRILINEAR") then
-    skull:SetTexture(SKULL_TEX)
+  local page = CreateFrame("Frame", nil, banner)
+  page:SetPoint("TOPLEFT", 6, -6)
+  page:SetPoint("BOTTOMRIGHT", -6, 6)
+  page:SetFrameLevel(math.max(0, banner:GetFrameLevel()))
+
+  local base = page:CreateTexture(nil, "BACKGROUND", nil, 0)
+  base:SetAllPoints()
+  base:SetColorTexture(PARCHMENT[1], PARCHMENT[2], PARCHMENT[3], 1)
+
+  if C_Texture and C_Texture.GetAtlasInfo then
+    for _, name in ipairs(PARCHMENT_ATLASES) do
+      local ok, info = pcall(C_Texture.GetAtlasInfo, name)
+      if ok and info then
+        local art = page:CreateTexture(nil, "BACKGROUND", nil, 1)
+        art:SetAllPoints()
+        pcall(art.SetAtlas, art, name)
+        break
+      end
+    end
   end
-  if skull.SetSnapToPixelGrid then skull:SetSnapToPixelGrid(false) end
-  skull:SetSize(30, 30)
-  skull:SetPoint(anchor, banner.title, relAnchor, xOff, -1)
-  eyeBack:SetPoint("CENTER", skull, "CENTER", 0, -1)
-  return skull
+
+  EdgeShade(page, "TOP", 24, "VERTICAL", false, 0.6)
+  EdgeShade(page, "BOTTOM", 24, "VERTICAL", true, 0.6)
+  EdgeShade(page, "LEFT", 36, "HORIZONTAL", true, 0.65)
+  EdgeShade(page, "RIGHT", 36, "HORIZONTAL", false, 0.65)
+
+  local function MakeFlankSkull(anchor, relAnchor, xOff)
+    local eyeBack = page:CreateTexture(nil, "ARTWORK", nil, 0)
+    eyeBack:SetTexture(GLOW_TEX)
+    eyeBack:SetBlendMode("BLEND")
+    eyeBack:SetVertexColor(0.72, 0.06, 0.05, 0.95)
+    eyeBack:SetSize(18, 16)
+    local skull = page:CreateTexture(nil, "OVERLAY")
+    if not pcall(skull.SetTexture, skull, SKULL_TEX, "CLAMP", "CLAMP", "TRILINEAR") then
+      skull:SetTexture(SKULL_TEX)
+    end
+    if skull.SetSnapToPixelGrid then skull:SetSnapToPixelGrid(false) end
+    skull:SetSize(30, 30)
+    skull:SetPoint(anchor, banner.title, relAnchor, xOff, -1)
+    eyeBack:SetPoint("CENTER", skull, "CENTER", 0, -1)
+    return skull
+  end
+
+  banner.title = page:CreateFontString(nil, "OVERLAY")
+  banner.title:SetFont(SERIF, 22, "")
+  banner.title:SetShadowOffset(0, 0)
+  banner.title:SetPoint("TOP", banner, "TOP", 0, -16)
+  banner.title:SetTextColor(unpack(TITLE_COLOR))
+  banner.title:SetText("KILLING BLOW!")
+
+  banner.skullL = MakeFlankSkull("RIGHT", "LEFT", -10)
+  banner.skullR = MakeFlankSkull("LEFT", "RIGHT", 10)
+
+  local divider = page:CreateTexture(nil, "ARTWORK")
+  divider:SetColorTexture(unpack(RULE_CRIMSON))
+  divider:SetHeight(1)
+  divider:SetWidth(180)
+  divider:SetPoint("TOP", banner.title, "BOTTOM", 0, -4)
+
+  banner.victim = page:CreateFontString(nil, "OVERLAY")
+  banner.victim:SetFont(SANS, 14, "")
+  banner.victim:SetShadowOffset(0, 0)
+  banner.victim:SetPoint("TOP", divider, "BOTTOM", 0, -5)
+  banner.victim:SetTextColor(unpack(VICTIM_COLOR))
+
+  banner:SetScript("OnUpdate", function(self, dt)
+    elapsed = elapsed + dt
+    if elapsed >= HOLD + FADE then
+      self:Hide()
+    elseif elapsed > HOLD then
+      self:SetAlpha(1 - (elapsed - HOLD) / FADE)
+    end
+  end)
+
+  if ns.db then banner:SetScale(ns.db.scale or 1) end
+  return banner
 end
 
-banner.title = page:CreateFontString(nil, "OVERLAY")
-banner.title:SetFont(SERIF, 22, "")
-banner.title:SetShadowOffset(0, 0)
-banner.title:SetPoint("TOP", banner, "TOP", 0, -16)
-banner.title:SetTextColor(unpack(TITLE_COLOR))
-banner.title:SetText("KILLING BLOW!")
-
-banner.skullL = MakeFlankSkull("RIGHT", "LEFT", -10)
-banner.skullR = MakeFlankSkull("LEFT", "RIGHT", 10)
-
-local divider = page:CreateTexture(nil, "ARTWORK")
-divider:SetColorTexture(unpack(RULE_CRIMSON))
-divider:SetHeight(1)
-divider:SetWidth(180)
-divider:SetPoint("TOP", banner.title, "BOTTOM", 0, -4)
-
-banner.victim = page:CreateFontString(nil, "OVERLAY")
-banner.victim:SetFont(SANS, 14, "")
-banner.victim:SetShadowOffset(0, 0)
-banner.victim:SetPoint("TOP", divider, "BOTTOM", 0, -5)
-banner.victim:SetTextColor(unpack(VICTIM_COLOR))
-
-local elapsed = 0
-banner:SetScript("OnUpdate", function(self, dt)
-  elapsed = elapsed + dt
-  if elapsed >= HOLD + FADE then
-    self:Hide()
-  elseif elapsed > HOLD then
-    self:SetAlpha(1 - (elapsed - HOLD) / FADE)
-  end
-end)
-
-local issecret = ns.IsSecret or issecretvalue or function() return false end
-
 function KB:Show(victim)
+  local b = EnsureBanner()
   if victim ~= nil and not issecret(victim) and Ambiguate then
     victim = Ambiguate(victim, "short")
   end
   local display = victim
   if display == nil then display = "" end
-  if not pcall(banner.victim.SetText, banner.victim, display) then banner.victim:SetText("") end
+  if not pcall(b.victim.SetText, b.victim, display) then b.victim:SetText("") end
   elapsed = 0
-  banner:SetAlpha(1)
-  banner:Show()
+  b:SetAlpha(1)
+  b:Show()
   if ns.db and ns.db.killSound then PlaySound(ABBEY_BELL, "Master") end
 end
 
@@ -209,6 +217,8 @@ local function TotalKB()
   return nil
 end
 
+local cachedScoreIdx = nil
+
 -- Your battleground killing blows from the scoreboard (enemy players only), or nil if unavailable.
 local function BattlegroundKB()
   if not InPvPInstance() then return nil end
@@ -223,10 +233,18 @@ local function BattlegroundKB()
   if C_PvP and C_PvP.GetScoreInfo and GetNumBattlefieldScores and myGUID then
     local count = GetNumBattlefieldScores()
     if Readable(count) and type(count) == "number" then
+      if cachedScoreIdx and cachedScoreIdx >= 1 and cachedScoreIdx <= count then
+        local ok, info = pcall(C_PvP.GetScoreInfo, cachedScoreIdx)
+        if ok and not issecret(info) and type(info) == "table" and Readable(info.guid) and info.guid == myGUID
+          and Readable(info.killingBlows) and type(info.killingBlows) == "number" then
+          return info.killingBlows
+        end
+      end
       for i = 1, count do
         local ok, info = pcall(C_PvP.GetScoreInfo, i)
         if ok and not issecret(info) and type(info) == "table" and Readable(info.guid) and info.guid == myGUID
           and Readable(info.killingBlows) and type(info.killingBlows) == "number" then
+          cachedScoreIdx = i
           return info.killingBlows
         end
       end
@@ -242,19 +260,29 @@ local function BattlegroundKB()
       end
       local count = GetNumBattlefieldScores()
       if Readable(count) and type(count) == "number" then
+        if cachedScoreIdx and cachedScoreIdx >= 1 and cachedScoreIdx <= count then
+          local name, kb = GetBattlefieldScore(cachedScoreIdx)
+          if Readable(name) and Readable(kb) and type(kb) == "number" and (name == myFull or name == myName) then
+            return kb
+          end
+        end
         local shortMy = Ambiguate and Ambiguate(myName, "short") or myName
-        local fallbackKB
+        local fallbackKB, fallbackIdx
         for i = 1, count do
           local name, kb = GetBattlefieldScore(i)
           if Readable(name) and Readable(kb) and type(kb) == "number" then
             if name == myFull or name == myName then
+              cachedScoreIdx = i
               return kb
             elseif fallbackKB == nil and Ambiguate and Ambiguate(name, "short") == shortMy then
-              fallbackKB = kb
+              fallbackKB, fallbackIdx = kb, i
             end
           end
         end
-        if fallbackKB ~= nil then return fallbackKB end
+        if fallbackKB ~= nil then
+          cachedScoreIdx = fallbackIdx
+          return fallbackKB
+        end
       end
     end
   end
@@ -481,6 +509,11 @@ end
 
 local function OnPartyKill(attackerGUID, targetGUID)
   if attackerGUID == nil or targetGUID == nil then return end
+  -- Fast-reject kills by other players when attackerGUID is readable (secret BG kills continue).
+  if Readable(attackerGUID) then
+    local myGUID = UnitGUID and UnitGUID("player") or nil
+    if Readable(myGUID) and attackerGUID ~= myGUID then return end
+  end
   local now = GetTime()
   local isPlayer = VictimIsPlayer(targetGUID)
   if debug then
@@ -509,6 +542,7 @@ local function OnPartyKill(attackerGUID, targetGUID)
 end
 
 local function ResetState()
+  cachedScoreIdx = nil
   knownKB = TotalKB()
   knownBGKB = BattlegroundKB()
   knownBGKBAt = knownBGKB ~= nil and GetTime() or nil
@@ -561,7 +595,7 @@ end
 
 function KB:ApplySettings()
   if not ns.db then return end
-  banner:SetScale(ns.db.scale or 1)
+  if banner then banner:SetScale(ns.db.scale or 1) end
   Register(ns.db.killAlert or debug)
-  if not ns.db.killAlert then banner:Hide() end
+  if banner and not ns.db.killAlert then banner:Hide() end
 end

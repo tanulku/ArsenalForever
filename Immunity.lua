@@ -217,12 +217,15 @@ local activeDef, activeAuraInstanceID = nil, nil
 local readyTint = false
 local lastShownCount = nil
 local onUpdateActive = false
+local countdownAccum = 0
+local scanPending = false
 local OnUpdateCountdown
 
 local function SetCountdownActive(on)
   on = on and true or false
   if on == onUpdateActive then return end
   onUpdateActive = on
+  countdownAccum = 0
   holder:SetScript("OnUpdate", on and OnUpdateCountdown or nil)
 end
 
@@ -562,11 +565,14 @@ local function Scan()
   ClearDisplay()
 end
 
-OnUpdateCountdown = function()
+OnUpdateCountdown = function(_, elapsed)
   if isSecretMode or not activeEnd then
     SetCountdownActive(false)
     return
   end
+  countdownAccum = countdownAccum + (elapsed or 0)
+  if countdownAccum < 0.08 then return end
+  countdownAccum = 0
   local rem = activeEnd - GetTime()
   if rem <= 0 then
     ClearDisplay()
@@ -607,14 +613,30 @@ end
 -- Events (registered only while enemyImmune is enabled)
 ---------------------------------------------------------------------------
 local events = CreateFrame("Frame")
-events:SetScript("OnEvent", function()
-  if not isPreview and not unlocked then Scan() end
+events:SetScript("OnEvent", function(_, event)
+  if isPreview or unlocked then return end
+  if event == "UNIT_AURA" then
+    if scanPending then return end
+    if C_Timer and C_Timer.After then
+      scanPending = true
+      C_Timer.After(0.06, function()
+        scanPending = false
+        if active and not isPreview and not unlocked then Scan() end
+      end)
+    else
+      Scan()
+    end
+  else
+    scanPending = false
+    Scan()
+  end
 end)
 
 local function Register(on)
   on = on and true or false
   if on == active then return end
   active = on
+  scanPending = false
   events:UnregisterAllEvents()
   shiftFrame:UnregisterAllEvents()
   if not on then return end

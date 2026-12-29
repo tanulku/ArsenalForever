@@ -281,7 +281,11 @@ local function Usable(id, ready, state, hostile, hi)
   else
     if harmful and not f.helpful and not hostile then return false end
     if f.helpful and not harmful and hostile then return false end
-    local v = ns.Range and ns.Range.spellRange and ns.Range.spellRange[f.name]
+    local R = ns.Range
+    local v
+    if R and R.spellRange and R.spellRangeGen and R.spellRangeGen[f.name] == R.measureGen then
+      v = R.spellRange[f.name]
+    end
     if v == nil then
       v = C_Spell.IsSpellInRange(id, "target")
       if issecret(v) then v = nil end
