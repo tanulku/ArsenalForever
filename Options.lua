@@ -810,6 +810,13 @@ local function BuildNodeColumn(parent, title, nodeType, x)
     row:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, -((i - 1) * NODE_ROW_H))
     row.label = Text(row, 12, C.INK)
     row.label:SetPoint("LEFT", row, "RIGHT", 2, 0)
+    row.label:SetWidth(194)
+    row.label:SetWordWrap(false)
+    row:EnableMouseWheel(true)
+    row:SetScript("OnMouseWheel", function(_, delta)
+      local handler = scroll:GetScript("OnMouseWheel")
+      if handler then handler(scroll, delta) end
+    end)
     row:SetScript("OnClick", function(self)
       if not self.nodeName or not ns.db then return end
       if type(ns.db.gatherHiddenNodes) ~= "table" then ns.db.gatherHiddenNodes = {} end
@@ -822,13 +829,18 @@ local function BuildNodeColumn(parent, title, nodeType, x)
     end)
     col.rows[i] = row
   end
-  function col:Refresh()
-    self.items = {}
-    if ns.GatherData and ns.GatherData.NODES then
-      for _, n in ipairs(ns.GatherData.NODES) do
-        if n.type == self.nodeType then self.items[#self.items + 1] = n end
-      end
+  local function PopulateItems()
+    local nodes = ns.GatherData and ns.GatherData.NODES
+    if not nodes then return end
+    if col.itemsCount == #nodes and #col.items > 0 then return end
+    wipe(col.items)
+    for _, n in ipairs(nodes) do
+      if n.type == col.nodeType then col.items[#col.items + 1] = n end
     end
+    col.itemsCount = #nodes
+  end
+  function col:Refresh()
+    PopulateItems()
     FauxScrollFrame_Update(self.scroll, #self.items, NODE_ROWS, NODE_ROW_H)
     local offset = FauxScrollFrame_GetOffset(self.scroll)
     for i, row in ipairs(self.rows) do
@@ -872,7 +884,7 @@ local function BuildNodesPanel()
   header:SetHeight(58)
 
   local logo = header:CreateTexture(nil, "ARTWORK")
-  logo:SetTexture("Interface\\AddOns\\ArsenalForever\\Media\\minimap")
+  logo:SetTexture("Interface\\AddOns\\ArsenalForever\\Media\\minimap", "CLAMP", "CLAMP", "TRILINEAR")
   logo:SetSize(44, 44)
   logo:SetPoint("LEFT", 10, 0)
 
@@ -938,7 +950,7 @@ local function BuildMapPackPopup()
   box:SetPoint("TOPLEFT", info, "BOTTOMLEFT", 0, -12)
   box:SetAutoFocus(false)
   box:SetText(MAP_PACK_URL)
-  box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  box:SetScript("OnEscapePressed", function(self) self:ClearFocus(); f:Hide() end)
   box:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
 
   local hint = Text(page, 11, C.INK_MUTED)
@@ -1219,77 +1231,9 @@ local function BuildMapsPage(mapsPage, Track)
 end
 
 ---------------------------------------------------------------------------
--- The window
+-- Extracted tab builders (keeps Build() well below Lua 5.1's 200-local limit)
 ---------------------------------------------------------------------------
-local function Build()
-  frame = CreateFrame("Frame", "ArsenalForeverOptions", UIParent, "BackdropTemplate")
-  frame:SetSize(740, 640)
-  frame:SetPoint("CENTER", 0, 20)
-  -- Same strata as ArsenalForeverMapWindow (MEDIUM) with SetToplevel(true) so
-  -- whichever window is opened or clicked last rises cleanly to the front.
-  frame:SetFrameStrata("MEDIUM")
-  frame:SetToplevel(true)
-  frame:SetClampedToScreen(true)
-  frame:SetMovable(true)
-  frame:EnableMouse(true)
-  frame:RegisterForDrag("LeftButton")
-  frame:SetScript("OnDragStart", frame.StartMoving)
-  frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-  tinsert(UISpecialFrames, "ArsenalForeverOptions")
-  Window(frame)
-  local inset = frame.inset
-
-  -- Header band
-  local header = Section(frame, C.SECTION)
-  header:SetPoint("TOPLEFT", inset.side, -inset.top)
-  header:SetPoint("TOPRIGHT", -inset.side, -inset.top)
-  header:SetHeight(58)
-
-  local logo = header:CreateTexture(nil, "ARTWORK")
-  logo:SetTexture("Interface\\AddOns\\ArsenalForever\\Media\\minimap")
-  logo:SetSize(44, 44)
-  logo:SetPoint("LEFT", 10, 0)
-
-  local title = Text(header, 22, C.LIGHT_TITLE, true)
-  title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 10, -4)
-  title:SetText("ARSENAL FOREVER")
-
-  local sub = Text(header, 11, C.LIGHT_TEXT)
-  sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
-  sub:SetText("Combat HUD, world tools, items, and PvP rivalries.")
-
-  -- Sleek dark-stone tab bar: Combat | World | Maps | Items | Nemesis
-  local tabBar = Section(frame, C.TAB_BAR)
-  tabBar:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
-  tabBar:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, -4)
-  tabBar:SetHeight(34)
-
-  local pages = {}
-  local function NewPage()
-    local p = Page(frame)
-    p:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, -6)
-    p:SetPoint("BOTTOMRIGHT", -inset.side, inset.bottom)
-    p:Hide()
-    pages[#pages + 1] = p
-    return p
-  end
-
-  frame.controls = {}
-  local function Track(c) frame.controls[#frame.controls + 1] = c; return c end
-
-  local mini = Track(LightCheck(header, "Minimap button", "minimapButton",
-    "The Arsenal Forever button on the minimap. Hidden, open settings with /af or the ledger with /nemesis."))
-  mini:SetPoint("RIGHT", header, "RIGHT", -114, 0)
-  sub:SetPoint("RIGHT", mini, "LEFT", -12, 0)
-  sub:SetWordWrap(false)
-  sub:SetText("Combat HUD, world tools, maps, items, and PvP rivalries.")
-  frame.subtitle = sub
-
-  -------------------------------------------------------------------------
-  -- Tab 1: Combat
-  -------------------------------------------------------------------------
-  local combatPage = NewPage()
-
+local function BuildCombatPage(combatPage, Track)
   local h = Heading(combatPage, "When to Show Range", 18, -14, 318)
   local friendly = Track(Check(combatPage, "Show on friendly targets", "friendly"))
   friendly:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
@@ -1352,7 +1296,9 @@ local function Build()
   local kill = Track(Check(combatPage, "Killing blow alert", "killAlert",
     "A banner under your character when you land the killing blow on an enemy player."))
   kill:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
-  local testKill = Button(combatPage, "Test", 74, function() ns.KillingBlow:Show(UnitName("player")) end)
+  local testKill = Button(combatPage, "Test", 74, function()
+    if ns.KillingBlow then ns.KillingBlow:Show(UnitName("player")) end
+  end)
   testKill:SetPoint("LEFT", kill, "LEFT", 244, 0)
   local killSound = Track(Check(combatPage, "Play Northshire bell", "killSound",
     "Ring the Northshire Abbey bell with the alert."))
@@ -1469,12 +1415,11 @@ local function Build()
     "Forces enemy nameplates ON and blocks your V / Ctrl+V toggle shortcuts so you can't turn them off by accident. Uncheck anytime to restore normal shortcuts (changes made in combat apply right after combat)."))
   execLock:SetPoint("TOPLEFT", execHeight, "BOTTOMLEFT", -4, -6)
 
-  -------------------------------------------------------------------------
-  -- Tab 2: World (World crystal + Tracking + Mount swap + Aggro Glow)
-  -------------------------------------------------------------------------
-  local worldPage = NewPage()
+  return unlock
+end
 
-  h = Heading(worldPage, "Objects near you", 18, -10, 682)
+local function BuildWorldPage(worldPage, Track)
+  local h = Heading(worldPage, "Objects near you", 18, -10, 682)
   local worldOn = Track(Check(worldPage, "Crystal on herbs, ore, chests and quest objects near me", "world",
     "A floating crystal over the object: faint from a distance, bright once you're close enough to use it."))
   worldOn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -6)
@@ -1484,7 +1429,7 @@ local function Build()
   local pingAgain = Track(PingStepper(worldPage))
   pingAgain:SetPoint("LEFT", worldSound, "LEFT", 310, 0)
   worldSound:HookScript("OnClick", function(self)
-    if self:GetChecked() then ns.World:Ping() end
+    if self:GetChecked() and ns.World then ns.World:Ping() end
     pingAgain:Refresh()
   end)
   local worldNote = Text(worldPage, 11, C.INK_MUTED)
@@ -1620,26 +1565,10 @@ local function Build()
   aggroStylePrev:SetScript("OnClick", function() StepAggroStyle(-1) end)
   aggroStyleNext:SetScript("OnClick", function() StepAggroStyle(1) end)
   AttachTooltip(aggroStyle, "Choose how the out-of-combat aggro warning appears: Vignette, Soft Frame, Proximity Bar, Vignette + Bar, or Soft Frame + Bar. Updates live during Test.")
+end
 
-  -------------------------------------------------------------------------
-  -- Tab 3: Maps (World & Cave Map + Gathering Nodes + Dungeon Maps)
-  -------------------------------------------------------------------------
-  local mapsPage = NewPage()
-  local refreshMapState = BuildMapsPage(mapsPage, Track)
-  if ns.WorldMap then
-    ns.WorldMap.OnStateChanged = function()
-      if frame and frame:IsShown() then
-        refreshMapState()
-      end
-    end
-  end
-
-  -------------------------------------------------------------------------
-  -- Tab 4: Items (Fast loot + Item lock + Vendor restock + conditional Torch)
-  -------------------------------------------------------------------------
-  local itemsPage = NewPage()
-
-  h = Heading(itemsPage, "Looting", 18, -14, 682)
+local function BuildItemsPage(itemsPage, Track, hostFrame)
+  local h = Heading(itemsPage, "Looting", 18, -14, 682)
   local fastLoot = Track(Check(itemsPage, "Fast loot", "fastLoot",
     "Takes everything from a corpse the moment you open it, without waiting for the loot window. Hold Shift (your auto loot key) to see the loot window instead. Addons can't open several corpses at once: you still open each one."))
   fastLoot:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
@@ -1659,8 +1588,8 @@ local function Build()
   lockNote:SetSpacing(2)
   lockNote:SetText("A padlock marks locked items in your bags. One sold anyway, for example by a junk seller addon, is bought back at once. Locks are saved per character and cover every copy of the item.")
   local unlockAll = Button(itemsPage, "Unlock all", 120, function()
-    ns.ItemLock:UnlockAll()
-    O.lockCount:Refresh()
+    if ns.ItemLock then ns.ItemLock:UnlockAll() end
+    if O.lockCount then O.lockCount:Refresh() end
   end)
   unlockAll:SetPoint("TOPLEFT", lockNote, "BOTTOMLEFT", 0, -8)
   local lockCount = Text(itemsPage, 12, C.INK)
@@ -1709,7 +1638,7 @@ local function Build()
   restockAmmo:HookScript("OnClick", RefreshRestockUI)
   if ns.Restock then
     ns.Restock.OnStateChanged = function()
-      if frame and frame:IsShown() then
+      if hostFrame and hostFrame:IsShown() then
         RefreshRestockUI()
       end
     end
@@ -1801,17 +1730,17 @@ local function Build()
   end
 
   torchKeyBtn:SetScript("OnClick", function(_, btn)
-    if torchCapturing then
-      local mapped = TORCH_MOUSE_MAP[btn]
-      if mapped and ns.Torch then
-        ns.Torch:SetBinding(TorchModPrefix() .. mapped)
+    if btn == "RightButton" then
+      if torchCapturing then
+        StopTorchCapture()
+      else
+        if ns.Torch then ns.Torch:SetBinding("") end
+        RefreshTorchSection()
       end
-      StopTorchCapture()
       return
     end
-    if btn == "RightButton" then
-      if ns.Torch then ns.Torch:SetBinding("") end
-      RefreshTorchSection()
+    if torchCapturing then
+      StopTorchCapture()
       return
     end
     if InCombatLockdown() then
@@ -1826,6 +1755,15 @@ local function Build()
       pcall(torchKeyBtn.SetPropagateKeyboardInput, torchKeyBtn, false)
     end
     pcall(itemsPage.RegisterEvent, itemsPage, "PLAYER_REGEN_DISABLED")
+  end)
+
+  torchKeyBtn:SetScript("OnMouseDown", function(_, mouseBtn)
+    if not torchCapturing then return end
+    local mapped = TORCH_MOUSE_MAP[mouseBtn]
+    if mapped and ns.Torch then
+      ns.Torch:SetBinding(TorchModPrefix() .. mapped)
+      StopTorchCapture()
+    end
   end)
 
   torchKeyBtn:SetScript("OnKeyDown", function(_, key)
@@ -1862,28 +1800,21 @@ local function Build()
     StopTorchCapture()
     if ns.Torch then ns.Torch:SetOptionsOpen(false) end
   end)
-  frame:HookScript("OnHide", StopTorchCapture)
+  hostFrame:HookScript("OnHide", StopTorchCapture)
   itemsPage:HookScript("OnEvent", function(_, ev)
     if ev == "PLAYER_REGEN_DISABLED" then StopTorchCapture() end
   end)
 
   if ns.Torch then
     ns.Torch.OnStateChanged = function()
-      if frame and frame:IsShown() and itemsPage:IsShown() then
+      if hostFrame and hostFrame:IsShown() and itemsPage:IsShown() then
         RefreshTorchSection()
       end
     end
   end
+end
 
-  -------------------------------------------------------------------------
-  -- Tab 5: Nemesis (top-right Ledger | Settings pill + Nemesis Settings)
-  -------------------------------------------------------------------------
-  local nemTab = CreateFrame("Frame", nil, frame)
-  nemTab:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, -4)
-  nemTab:SetPoint("BOTTOMRIGHT", -inset.side, inset.bottom)
-  nemTab:Hide()
-  pages[NEMESIS_TAB] = nemTab
-
+local function BuildNemesisPage(nemTab, Track)
   local nemLedgerSlot = CreateFrame("Frame", nil, nemTab)
   nemLedgerSlot:SetAllPoints()
   if ns.Nemesis and ns.Nemesis.Main then
@@ -2061,257 +1992,347 @@ local function Build()
     pillSettings:SetActive(isSet)
   end
 
-  -------------------------------------------------------------------------
-  -- Tab 6 (Hunter-only): Smart Pet Autocast, Pet Keybinds & Dungeon Helper
-  -------------------------------------------------------------------------
-  if HAS_HUNTER then
-    local hunterPage = NewPage()
+  return SyncNemesisAlpha, RefreshNemesisFooter
+end
 
-    h = Heading(hunterPage, "Smart Pet Autocast", 18, -14, 682)
+local function BuildHunterPage(hunterPage, Track, hostFrame)
+  local h = Heading(hunterPage, "Smart Pet Autocast", 18, -14, 682)
 
-    local growlPvP = Track(Check(hunterPage, "Auto-disable Growl in Battlegrounds & Arenas", "hunterGrowlOffPvP",
-      "Automatically turns Growl autocast off out of combat when you enter a Battleground or Arena, or summon a pet there."))
-    growlPvP:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -10)
+  local growlPvP = Track(Check(hunterPage, "Auto-disable Growl in Battlegrounds & Arenas", "hunterGrowlOffPvP",
+    "Automatically turns Growl autocast off out of combat when you enter a Battleground or Arena, or summon a pet there."))
+  growlPvP:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -10)
 
-    local growlInst = Track(Check(hunterPage, "Auto-disable Growl in Dungeons & Raids", "hunterGrowlOffInstance",
-      "Automatically turns Growl autocast off out of combat inside party, raid, or scenario instances."))
-    growlInst:SetPoint("LEFT", growlPvP, "LEFT", 356, 0)
+  local growlInst = Track(Check(hunterPage, "Auto-disable Growl in Dungeons & Raids", "hunterGrowlOffInstance",
+    "Automatically turns Growl autocast off out of combat inside party, raid, or scenario instances."))
+  growlInst:SetPoint("LEFT", growlPvP, "LEFT", 356, 0)
 
-    local growlWorld = Track(Check(hunterPage, "Auto-enable Growl in Open World", "hunterGrowlOnWorld",
-      "Automatically turns Growl autocast back on out of combat when returning to the Open World for solo play."))
-    growlWorld:SetPoint("TOPLEFT", growlPvP, "BOTTOMLEFT", 0, -8)
+  local growlWorld = Track(Check(hunterPage, "Auto-enable Growl in Open World", "hunterGrowlOnWorld",
+    "Automatically turns Growl autocast back on out of combat when returning to the Open World for solo play."))
+  growlWorld:SetPoint("TOPLEFT", growlPvP, "BOTTOMLEFT", 0, -8)
 
-    local biteClaw = Track(Check(hunterPage, "Run Bite & Claw together in PvP & Dungeons", "hunterBiteClawPvP",
-      "Automatically turns both Bite and Claw autocast on in Battlegrounds, Arenas, and Dungeons for maximum focus dumping into DPS."))
-    biteClaw:SetPoint("LEFT", growlWorld, "LEFT", 356, 0)
+  local biteClaw = Track(Check(hunterPage, "Run Bite & Claw together in PvP & Dungeons", "hunterBiteClawPvP",
+    "Automatically turns both Bite and Claw autocast on in Battlegrounds, Arenas, and Dungeons for maximum focus dumping into DPS."))
+  biteClaw:SetPoint("LEFT", growlWorld, "LEFT", 356, 0)
 
-    local growlWarn = Track(Check(hunterPage, "Warn if Growl is active in PvP or Dungeons", "hunterGrowlWarn",
-      "Shows a warning banner if your pet has Growl active in PvP or Dungeons (for example when summoned mid-combat, or if auto-disable is off or blocked)."))
-    growlWarn:SetPoint("TOPLEFT", growlWorld, "BOTTOMLEFT", 0, -8)
+  local growlWarn = Track(Check(hunterPage, "Warn if Growl is active in PvP or Dungeons", "hunterGrowlWarn",
+    "Shows a warning banner if your pet has Growl active in PvP or Dungeons (for example when summoned mid-combat, or if auto-disable is off or blocked)."))
+  growlWarn:SetPoint("TOPLEFT", growlWorld, "BOTTOMLEFT", 0, -8)
 
-    local testWarn = Button(hunterPage, "Test Warning", 110, function()
-      if ns.Hunter then ns.Hunter:TestGrowlWarn() end
-    end)
-    testWarn:SetPoint("LEFT", growlWarn, "LEFT", 356, 0)
+  local testWarn = Button(hunterPage, "Test Warning", 110, function()
+    if ns.Hunter then ns.Hunter:TestGrowlWarn() end
+  end)
+  testWarn:SetPoint("LEFT", growlWarn, "LEFT", 356, 0)
 
-    local hunterStatus = Text(hunterPage, 11, C.INK_MUTED)
-    hunterStatus:SetPoint("TOPLEFT", growlWarn, "BOTTOMLEFT", 2, -10)
-    hunterStatus:SetWidth(672)
-    hunterStatus:SetSpacing(2)
-    function hunterStatus:Refresh()
-      self:SetText(ns.Hunter and ns.Hunter:StatusText() or "")
+  local hunterStatus = Text(hunterPage, 11, C.INK_MUTED)
+  hunterStatus:SetPoint("TOPLEFT", growlWarn, "BOTTOMLEFT", 2, -10)
+  hunterStatus:SetWidth(672)
+  hunterStatus:SetSpacing(2)
+  function hunterStatus:Refresh()
+    self:SetText(ns.Hunter and ns.Hunter:StatusText() or "")
+  end
+  Track(hunterStatus)
+
+  local hunterNote = Text(hunterPage, 11, C.INK_MUTED)
+  hunterNote:SetPoint("TOPLEFT", hunterStatus, "BOTTOMLEFT", 0, -6)
+  hunterNote:SetWidth(672)
+  hunterNote:SetSpacing(2)
+  hunterNote:SetText("Checks pet autocast out of combat on zone or pet changes; flashes a warning in combat if Growl is on (/af hunterdebug).")
+
+  h = Heading(hunterPage, "Instant Pet Control Keybinds", 18, -196, 682)
+
+  local bindHint = Text(hunterPage, 11, C.INK_MUTED)
+  bindHint:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 2, -8)
+  bindHint:SetWidth(672)
+  bindHint:SetSpacing(2)
+  bindHint:SetText("Click a slot, then press any key, mouse button, or Shift+Scroll. Esc cancels; Right-click clears.")
+
+  local IGNORE_KEYS = {
+    LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true,
+    LALT = true, RALT = true, LMETA = true, RMETA = true, UNKNOWN = true,
+  }
+  local MOUSE_MAP = {
+    MiddleButton = "BUTTON3",
+    Button4 = "BUTTON4",
+    Button5 = "BUTTON5",
+  }
+
+  local activeCapture
+  local bindBtns = {}
+  local bindStatus
+
+  local function ModPrefix()
+    local p = ""
+    if IsAltKeyDown and IsAltKeyDown() then p = p .. "ALT-" end
+    if IsControlKeyDown and IsControlKeyDown() then p = p .. "CTRL-" end
+    if IsShiftKeyDown and IsShiftKeyDown() then p = p .. "SHIFT-" end
+    return p
+  end
+
+  local function RefreshBindUI()
+    for _, b in ipairs(bindBtns) do b:Refresh() end
+    if bindStatus then bindStatus:Refresh() end
+  end
+
+  local function StopCapture()
+    if not activeCapture then return end
+    local b = activeCapture
+    activeCapture = nil
+    pcall(hunterPage.UnregisterEvent, hunterPage, "PLAYER_REGEN_DISABLED")
+    b:EnableKeyboard(false)
+    b:EnableMouseWheel(false)
+    if not InCombatLockdown() and b.SetPropagateKeyboardInput then
+      pcall(b.SetPropagateKeyboardInput, b, true)
     end
-    Track(hunterStatus)
+    b:Refresh()
+  end
 
-    local hunterNote = Text(hunterPage, 11, C.INK_MUTED)
-    hunterNote:SetPoint("TOPLEFT", hunterStatus, "BOTTOMLEFT", 0, -6)
-    hunterNote:SetWidth(672)
-    hunterNote:SetSpacing(2)
-    hunterNote:SetText("Checks pet autocast out of combat on zone or pet changes; flashes a warning in combat if Growl is on (/af hunterdebug).")
+  local function StartCapture(btn)
+    if InCombatLockdown() then
+      ns.Print("Cannot change pet keybinds while in combat.")
+      return
+    end
+    if activeCapture then StopCapture() end
+    activeCapture = btn
+    btn:SetText("Press a key...")
+    btn:EnableKeyboard(true)
+    btn:EnableMouseWheel(true)
+    if btn.SetPropagateKeyboardInput then
+      pcall(btn.SetPropagateKeyboardInput, btn, false)
+    end
+    pcall(hunterPage.RegisterEvent, hunterPage, "PLAYER_REGEN_DISABLED")
+  end
 
-    h = Heading(hunterPage, "Instant Pet Control Keybinds", 18, -196, 682)
+  hunterPage:HookScript("OnHide", StopCapture)
+  hostFrame:HookScript("OnHide", StopCapture)
+  hunterPage:HookScript("OnEvent", function(_, ev)
+    if ev == "PLAYER_REGEN_DISABLED" then StopCapture() end
+  end)
 
-    local bindHint = Text(hunterPage, 11, C.INK_MUTED)
-    bindHint:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 2, -8)
-    bindHint:SetWidth(672)
-    bindHint:SetSpacing(2)
-    bindHint:SetText("Click a slot, then press any key, mouse button, or Shift+Scroll. Esc cancels; Right-click clears.")
+  local bindPositions = {
+    { 18, -246 }, { 374, -246 },
+    { 18, -276 }, { 374, -276 },
+  }
+  local actions = ns.Hunter:GetBindActions()
+  for i, def in ipairs(actions) do
+    local pos = bindPositions[i]
+    local row = CreateFrame("Frame", nil, hunterPage)
+    row:SetSize(326, 24)
+    row:SetPoint("TOPLEFT", pos[1], pos[2])
 
-    local IGNORE_KEYS = {
-      LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true,
-      LALT = true, RALT = true, LMETA = true, RMETA = true, UNKNOWN = true,
-    }
-    local MOUSE_MAP = {
-      MiddleButton = "BUTTON3",
-      Button4 = "BUTTON4",
-      Button5 = "BUTTON5",
-    }
+    local lbl = Text(row, 12, C.INK)
+    lbl:SetPoint("LEFT")
+    lbl:SetText(def.label)
 
-    local activeCapture
-    local bindBtns = {}
-    local bindStatus
+    local btn = Button(row, "", 144, nil, 22)
+    btn:SetPoint("RIGHT")
+    btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    AttachTooltip(btn, def.tip)
 
-    local function ModPrefix()
-      local p = ""
-      if IsAltKeyDown and IsAltKeyDown() then p = p .. "ALT-" end
-      if IsControlKeyDown and IsControlKeyDown() then p = p .. "CTRL-" end
-      if IsShiftKeyDown and IsShiftKeyDown() then p = p .. "SHIFT-" end
-      return p
+    function btn:Refresh()
+      if activeCapture == self then return end
+      self:SetText(ns.Hunter:FormatKey(ns.Hunter:GetBinding(def.key)))
     end
 
-    local function RefreshBindUI()
-      for _, b in ipairs(bindBtns) do b:Refresh() end
-      if bindStatus then bindStatus:Refresh() end
-    end
-
-    local function StopCapture()
-      if not activeCapture then return end
-      local b = activeCapture
-      activeCapture = nil
-      pcall(hunterPage.UnregisterEvent, hunterPage, "PLAYER_REGEN_DISABLED")
-      b:EnableKeyboard(false)
-      b:EnableMouseWheel(false)
-      if not InCombatLockdown() and b.SetPropagateKeyboardInput then
-        pcall(b.SetPropagateKeyboardInput, b, true)
-      end
-      b:Refresh()
-    end
-
-    local function StartCapture(btn)
-      if InCombatLockdown() then
-        ns.Print("Cannot change pet keybinds while in combat.")
-        return
-      end
-      if activeCapture then StopCapture() end
-      activeCapture = btn
-      btn:SetText("Press a key...")
-      btn:EnableKeyboard(true)
-      btn:EnableMouseWheel(true)
-      if btn.SetPropagateKeyboardInput then
-        pcall(btn.SetPropagateKeyboardInput, btn, false)
-      end
-      pcall(hunterPage.RegisterEvent, hunterPage, "PLAYER_REGEN_DISABLED")
-    end
-
-    hunterPage:HookScript("OnHide", StopCapture)
-    frame:HookScript("OnHide", StopCapture)
-    hunterPage:HookScript("OnEvent", function(_, ev)
-      if ev == "PLAYER_REGEN_DISABLED" then StopCapture() end
-    end)
-
-    local bindPositions = {
-      { 18, -246 }, { 374, -246 },
-      { 18, -276 }, { 374, -276 },
-    }
-    local actions = ns.Hunter:GetBindActions()
-    for i, def in ipairs(actions) do
-      local pos = bindPositions[i]
-      local row = CreateFrame("Frame", nil, hunterPage)
-      row:SetSize(326, 24)
-      row:SetPoint("TOPLEFT", pos[1], pos[2])
-
-      local lbl = Text(row, 12, C.INK)
-      lbl:SetPoint("LEFT")
-      lbl:SetText(def.label)
-
-      local btn = Button(row, "", 144, nil, 22)
-      btn:SetPoint("RIGHT")
-      btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-      AttachTooltip(btn, def.tip)
-
-      function btn:Refresh()
-        if activeCapture == self then return end
-        self:SetText(ns.Hunter:FormatKey(ns.Hunter:GetBinding(def.key)))
-      end
-
-      btn:SetScript("OnClick", function(self, mouseBtn)
-        if mouseBtn == "RightButton" then
-          if activeCapture == self then
-            StopCapture()
-          else
-            ns.Hunter:SetBinding(def.key, "")
-            RefreshBindUI()
-          end
-        else
-          if activeCapture == self then
-            StopCapture()
-          else
-            StartCapture(self)
-          end
-        end
-      end)
-      btn:SetScript("OnMouseDown", function(self, mouseBtn)
-        if activeCapture ~= self then return end
-        local mapped = MOUSE_MAP[mouseBtn]
-        if mapped then
-          ns.Hunter:SetBinding(def.key, ModPrefix() .. mapped)
+    btn:SetScript("OnClick", function(self, mouseBtn)
+      if mouseBtn == "RightButton" then
+        if activeCapture == self then
           StopCapture()
+        else
+          ns.Hunter:SetBinding(def.key, "")
           RefreshBindUI()
         end
-      end)
-      btn:SetScript("OnKeyDown", function(self, key)
-        if activeCapture ~= self then return end
-        if key == "ESCAPE" then
+      else
+        if activeCapture == self then
           StopCapture()
-          return
+        else
+          StartCapture(self)
         end
-        if IGNORE_KEYS[key] then return end
-        ns.Hunter:SetBinding(def.key, ModPrefix() .. key)
+      end
+    end)
+    btn:SetScript("OnMouseDown", function(self, mouseBtn)
+      if activeCapture ~= self then return end
+      local mapped = MOUSE_MAP[mouseBtn]
+      if mapped then
+        ns.Hunter:SetBinding(def.key, ModPrefix() .. mapped)
         StopCapture()
         RefreshBindUI()
-      end)
-      btn:SetScript("OnMouseWheel", function(self, delta)
-        if activeCapture ~= self then return end
-        local wheel = delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN"
-        ns.Hunter:SetBinding(def.key, ModPrefix() .. wheel)
+      end
+    end)
+    btn:SetScript("OnKeyDown", function(self, key)
+      if activeCapture ~= self then return end
+      if key == "ESCAPE" then
         StopCapture()
-        RefreshBindUI()
-      end)
-
-      bindBtns[#bindBtns + 1] = Track(btn)
-    end
-
-    local clearBindsBtn = Button(hunterPage, "Clear All", 110, function()
+        return
+      end
+      if IGNORE_KEYS[key] then return end
+      ns.Hunter:SetBinding(def.key, ModPrefix() .. key)
       StopCapture()
-      ns.Hunter:ClearAllBindings()
       RefreshBindUI()
     end)
-    clearBindsBtn:SetPoint("TOPLEFT", 590, -312)
-
-    local presetBtn = Button(hunterPage, "Defaults", 110, function()
+    btn:SetScript("OnMouseWheel", function(self, delta)
+      if activeCapture ~= self then return end
+      local wheel = delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN"
+      ns.Hunter:SetBinding(def.key, ModPrefix() .. wheel)
       StopCapture()
-      ns.Hunter:ApplyShiftScrollPreset()
       RefreshBindUI()
     end)
-    presetBtn:SetPoint("RIGHT", clearBindsBtn, "LEFT", -8, 0)
-    AttachTooltip(presetBtn, "Applies the Shift+Scroll preset: Pet Defensive = Shift+Scroll Up, Passive & Recall = Shift+Scroll Down.")
 
-    bindStatus = Text(hunterPage, 11, C.INK_MUTED)
-    bindStatus:SetPoint("LEFT", clearBindsBtn, "LEFT", -572, 0)
-    bindStatus:SetWidth(430)
-    bindStatus:SetSpacing(2)
-    function bindStatus:Refresh()
-      self:SetText(ns.Hunter and ns.Hunter:BindSummary() or "")
+    bindBtns[#bindBtns + 1] = Track(btn)
+  end
+
+  local clearBindsBtn = Button(hunterPage, "Clear All", 110, function()
+    StopCapture()
+    ns.Hunter:ClearAllBindings()
+    RefreshBindUI()
+  end)
+  clearBindsBtn:SetPoint("TOPLEFT", 590, -312)
+
+  local presetBtn = Button(hunterPage, "Defaults", 110, function()
+    StopCapture()
+    ns.Hunter:ApplyShiftScrollPreset()
+    RefreshBindUI()
+  end)
+  presetBtn:SetPoint("RIGHT", clearBindsBtn, "LEFT", -8, 0)
+  AttachTooltip(presetBtn, "Applies the Shift+Scroll preset: Pet Defensive = Shift+Scroll Up, Passive & Recall = Shift+Scroll Down.")
+
+  bindStatus = Text(hunterPage, 11, C.INK_MUTED)
+  bindStatus:SetPoint("LEFT", clearBindsBtn, "LEFT", -572, 0)
+  bindStatus:SetWidth(430)
+  bindStatus:SetSpacing(2)
+  function bindStatus:Refresh()
+    self:SetText(ns.Hunter and ns.Hunter:BindSummary() or "")
+  end
+  Track(bindStatus)
+
+  h = Heading(hunterPage, "Pet Training & Dungeon Helper", 18, -358, 682)
+
+  local trainWarn = Track(Check(hunterPage, "Remind on unspent pet training points", "hunterTrainWarn",
+    "Prints a one-time chat reminder whenever your pet has unspent training points and shows live points below."))
+  trainWarn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -10)
+
+  local dungeonHelper = Track(Check(hunterPage, "Show Dungeon Dismiss / Eyes bar", "hunterDungeonHelper",
+    "Shows a compact out-of-combat Dismiss Pet & Eyes of the Beast bar inside Dungeons and Raids (Shift+Drag to move, × to hide)."))
+  dungeonHelper:SetPoint("LEFT", trainWarn, "LEFT", 356, 0)
+
+  local previewDungeonBtn = Button(hunterPage, "Preview Bar", 110, function()
+    if ns.Hunter then ns.Hunter:PreviewDungeonBar() end
+  end)
+  previewDungeonBtn:SetPoint("TOPLEFT", 590, -418)
+
+  local helperStatus = Text(hunterPage, 11, C.INK_MUTED)
+  helperStatus:SetPoint("LEFT", previewDungeonBtn, "LEFT", -572, 0)
+  helperStatus:SetWidth(556)
+  helperStatus:SetSpacing(2)
+  function helperStatus:Refresh()
+    self:SetText(ns.Hunter and ns.Hunter:HelperStatusText() or "")
+  end
+  Track(helperStatus)
+
+  local helperNote = Text(hunterPage, 11, C.INK_MUTED)
+  helperNote:SetPoint("TOPLEFT", 20, -448)
+  helperNote:SetWidth(676)
+  helperNote:SetSpacing(2)
+  helperNote:SetText("Shift+Drag the Dungeon bar to move it. Macro targets /click ArsenalForeverDismissBtn and /click ArsenalForeverEyesBtn are always available.")
+
+  ns.Hunter.OnStateChanged = function()
+    if hostFrame and hostFrame:IsShown() then
+      hunterStatus:Refresh()
+      RefreshBindUI()
+      helperStatus:Refresh()
     end
-    Track(bindStatus)
+  end
+end
 
-    h = Heading(hunterPage, "Pet Training & Dungeon Helper", 18, -358, 682)
+---------------------------------------------------------------------------
+-- The window
+---------------------------------------------------------------------------
+local function Build()
+  frame = CreateFrame("Frame", "ArsenalForeverOptions", UIParent, "BackdropTemplate")
+  frame:SetSize(740, 640)
+  frame:SetPoint("CENTER", 0, 20)
+  -- Same strata as ArsenalForeverMapWindow (MEDIUM) with SetToplevel(true) so
+  -- whichever window is opened or clicked last rises cleanly to the front.
+  frame:SetFrameStrata("MEDIUM")
+  frame:SetToplevel(true)
+  frame:SetClampedToScreen(true)
+  frame:SetMovable(true)
+  frame:EnableMouse(true)
+  frame:RegisterForDrag("LeftButton")
+  frame:SetScript("OnDragStart", frame.StartMoving)
+  frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+  tinsert(UISpecialFrames, "ArsenalForeverOptions")
+  Window(frame)
+  local inset = frame.inset
 
-    local trainWarn = Track(Check(hunterPage, "Remind on unspent pet training points", "hunterTrainWarn",
-      "Prints a one-time chat reminder whenever your pet has unspent training points and shows live points below."))
-    trainWarn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -10)
+  -- Header band
+  local header = Section(frame, C.SECTION)
+  header:SetPoint("TOPLEFT", inset.side, -inset.top)
+  header:SetPoint("TOPRIGHT", -inset.side, -inset.top)
+  header:SetHeight(58)
 
-    local dungeonHelper = Track(Check(hunterPage, "Show Dungeon Dismiss / Eyes bar", "hunterDungeonHelper",
-      "Shows a compact out-of-combat Dismiss Pet & Eyes of the Beast bar inside Dungeons and Raids (Shift+Drag to move, × to hide)."))
-    dungeonHelper:SetPoint("LEFT", trainWarn, "LEFT", 356, 0)
+  local logo = header:CreateTexture(nil, "ARTWORK")
+  logo:SetTexture("Interface\\AddOns\\ArsenalForever\\Media\\minimap", "CLAMP", "CLAMP", "TRILINEAR")
+  logo:SetSize(44, 44)
+  logo:SetPoint("LEFT", 10, 0)
 
-    local previewDungeonBtn = Button(hunterPage, "Preview Bar", 110, function()
-      if ns.Hunter then ns.Hunter:PreviewDungeonBar() end
-    end)
-    previewDungeonBtn:SetPoint("TOPLEFT", 590, -418)
+  local title = Text(header, 22, C.LIGHT_TITLE, true)
+  title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 10, -4)
+  title:SetText("ARSENAL FOREVER")
 
-    local helperStatus = Text(hunterPage, 11, C.INK_MUTED)
-    helperStatus:SetPoint("LEFT", previewDungeonBtn, "LEFT", -572, 0)
-    helperStatus:SetWidth(556)
-    helperStatus:SetSpacing(2)
-    function helperStatus:Refresh()
-      self:SetText(ns.Hunter and ns.Hunter:HelperStatusText() or "")
-    end
-    Track(helperStatus)
+  local sub = Text(header, 11, C.LIGHT_TEXT)
+  sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
 
-    local helperNote = Text(hunterPage, 11, C.INK_MUTED)
-    helperNote:SetPoint("TOPLEFT", 20, -448)
-    helperNote:SetWidth(676)
-    helperNote:SetSpacing(2)
-    helperNote:SetText("Shift+Drag the Dungeon bar to move it. Macro targets /click ArsenalForeverDismissBtn and /click ArsenalForeverEyesBtn are always available.")
+  -- Sleek dark-stone tab bar: Combat | World | Maps | Items | Nemesis
+  local tabBar = Section(frame, C.TAB_BAR)
+  tabBar:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
+  tabBar:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, -4)
+  tabBar:SetHeight(34)
 
-    ns.Hunter.OnStateChanged = function()
+  local pages = {}
+  local function NewPage()
+    local p = Page(frame)
+    p:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, -6)
+    p:SetPoint("BOTTOMRIGHT", -inset.side, inset.bottom)
+    p:Hide()
+    pages[#pages + 1] = p
+    return p
+  end
+
+  frame.controls = {}
+  local function Track(c) frame.controls[#frame.controls + 1] = c; return c end
+
+  local mini = Track(LightCheck(header, "Minimap button", "minimapButton",
+    "The Arsenal Forever button on the minimap. Hidden, open settings with /af or the ledger with /nemesis."))
+  mini:SetPoint("RIGHT", header, "RIGHT", -114, 0)
+  sub:SetPoint("RIGHT", mini, "LEFT", -12, 0)
+  sub:SetWordWrap(false)
+  sub:SetText("Combat HUD, world tools, maps, items, and PvP rivalries.")
+  frame.subtitle = sub
+
+  local unlock = BuildCombatPage(NewPage(), Track)
+  BuildWorldPage(NewPage(), Track)
+
+  local mapsPage = NewPage()
+  local refreshMapState = BuildMapsPage(mapsPage, Track)
+  if ns.WorldMap then
+    ns.WorldMap.OnStateChanged = function()
       if frame and frame:IsShown() then
-        hunterStatus:Refresh()
-        RefreshBindUI()
-        helperStatus:Refresh()
+        refreshMapState()
       end
     end
+  end
+
+  BuildItemsPage(NewPage(), Track, frame)
+
+  local nemTab = CreateFrame("Frame", nil, frame)
+  nemTab:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, -4)
+  nemTab:SetPoint("BOTTOMRIGHT", -inset.side, inset.bottom)
+  nemTab:Hide()
+  pages[NEMESIS_TAB] = nemTab
+  local SyncNemesisAlpha, RefreshNemesisFooter = BuildNemesisPage(nemTab, Track)
+
+  if HAS_HUNTER then
+    BuildHunterPage(NewPage(), Track, frame)
   end
 
   local tabs = {}

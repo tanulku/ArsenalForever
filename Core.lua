@@ -42,7 +42,7 @@ ns.DEFAULTS = {
   colors = true,          -- colour bands; off = white number
   glow = true,            -- soft coloured glow behind the number
   showYd = true,          -- "yd" after the number
-  castbar = true,         -- cast bar under the counter
+  castbar = true,         -- cast bar under your character
   minimapButton = true,   -- unified Arsenal Forever button on the minimap
   minimapAngle = 225,     -- angle around the minimap
   icon = "longest",       -- "longest" (ready icon) or "off"
@@ -173,7 +173,7 @@ function ns:ResetPosition()
   ns.CastBar:ResetPosition()
   if ns.Immunity then ns.Immunity:ResetPosition() end
   if ns.Aggro then ns.Aggro:ResetPosition() end
-  Print("indicator back above your character, cast bar under it.")
+  Print("indicator, cast bar, immunity icon, and aggro bar reset to their default positions.")
 end
 
 function ns:ApplySettings()
@@ -216,7 +216,7 @@ local function RegisterSettings()
   open:SetPoint("TOPLEFT", desc, "BOTTOMLEFT", 0, -16)
   open:SetText("Open Arsenal Forever settings")
   open:SetScript("OnClick", function()
-    if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
+    if SettingsPanel and SettingsPanel:IsShown() and not InCombatLockdown() then HideUIPanel(SettingsPanel) end
     ns.Options:Show()
   end)
 
@@ -225,7 +225,7 @@ local function RegisterSettings()
   ledger:SetPoint("LEFT", open, "RIGHT", 8, 0)
   ledger:SetText("Open Nemesis Ledger")
   ledger:SetScript("OnClick", function()
-    if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
+    if SettingsPanel and SettingsPanel:IsShown() and not InCombatLockdown() then HideUIPanel(SettingsPanel) end
     if ns.Nemesis and ns.Nemesis.Main then ns.Nemesis.Main:Show() end
   end)
 
@@ -234,7 +234,7 @@ local function RegisterSettings()
   mapBtn:SetPoint("LEFT", ledger, "RIGHT", 8, 0)
   mapBtn:SetText("Toggle Map")
   mapBtn:SetScript("OnClick", function()
-    if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
+    if SettingsPanel and SettingsPanel:IsShown() and not InCombatLockdown() then HideUIPanel(SettingsPanel) end
     if ns.WorldMap then ns.WorldMap:Toggle() end
   end)
 
@@ -292,17 +292,22 @@ local function IsAddonLoadedByName(name, globalRef)
   return false
 end
 
+local LEGACY_ADDONS = {
+  { name = "RangeForever", global = "RangeForever" },
+  { name = "NemesisForever", global = "NemesisForever" },
+  { name = "LastHitForever", global = "LastHitForever" },
+}
+
 local function WarnLegacyAddons()
-  local loaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
-  if not loaded then return end
   local found = {}
-  for _, name in ipairs({ "RangeForever", "NemesisForever" }) do
-    local ok, yes = pcall(loaded, name)
-    if ok and yes then found[#found + 1] = name end
+  for _, info in ipairs(LEGACY_ADDONS) do
+    if IsAddonLoadedByName(info.name, _G[info.global]) then
+      found[#found + 1] = info.name
+    end
   end
   if #found > 0 then
-    Print("Arsenal Forever already includes " .. table.concat(found, " and ")
-      .. ". Disable the old standalone addon(s) to avoid duplicate overlays and alerts.")
+    Print("Arsenal Forever already includes " .. table.concat(found, ", ")
+      .. ". They auto-pause to avoid duplicates, but you can disable the standalone addon(s) to save load time.")
   end
 end
 
@@ -358,9 +363,11 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2)
     ns.mapsActive = IsAddonLoadedByName("MapsForever", _G.MapsForever)
     ns.mapPaused = ns.mapsActive and true or false
     pcall(RegisterSettings)
-    ns.Display:Refresh()
     ns:ApplySettings()
+    ns.Display:Refresh()
     WarnLegacyAddons()
+    frame:UnregisterEvent("ADDON_LOADED")
+    frame:UnregisterEvent("PLAYER_LOGIN")
     if ns.mapsActive then
       Print("Maps Forever is also enabled. Pausing Arsenal Forever's map, dungeon watcher, and gathering node recorder to avoid duplicates — disable standalone Maps Forever to use Arsenal Forever's built-in Maps tab.")
     end
@@ -465,9 +472,9 @@ SlashCmdList.ARSENALFOREVER = function(msg)
     ns.Options:Toggle()
   else
     Print("range tools, world helpers, maps, and PvP Nemesis ledger.")
-    print("  /af - settings   /af maps - Maps tab   /af map - toggle World/Cave/Dungeon Map   /af dungeons - browse dungeons   /af nemesis - open Nemesis Ledger")
-    print("  /af unlock / lock / reset - move indicator   /af gather - node stats   /af addnode <mining|herb> <name> [req]   /af mapreset - reset map   /af resetkills - clear boss kills")
-    print("  /af list - every range check for your target   /af kbdebug - killing blow trace   /af immunedebug - immunity tracker info   /af executedebug - execute marker info   /af aggrodebug - aggro glow info   /af worlddebug - world crystal trace   /af mapdebug - world map info   /af trackdebug - tracking switcher info   /af restockdebug - vendor restock info   /af lockdebug - item lock info   /af hunterdebug - Hunter pet info")
+    print("  /af - settings   /af maps - Maps tab   /af map - toggle World/Cave/Dungeon Map   /af dungeons - browse dungeons   /af nemesis - open Nemesis Ledger   /af hunter - Hunter tab")
+    print("  /af unlock / lock / reset - move indicator   /af gather - node stats   /af addnode <mining|herb> <name> [req]   /af cleargather [zone]   /af mapreset - reset map   /af resetkills - clear boss kills")
+    print("  /af list - every range check for your target   /af kbdebug - killing blow trace   /af immunedebug - immunity tracker info   /af executedebug - execute marker info   /af aggrodebug - aggro glow info   /af worlddebug - world crystal trace   /af mapdebug - world map info   /af torchdebug - torch helper info   /af trackdebug - tracking switcher info   /af restockdebug - vendor restock info   /af lockdebug - item lock info   /af hunterdebug - Hunter pet info")
     print("  /nemesis (or /nf) - Nemesis commands (add, target, nearby, list, settings, debug)")
   end
 end
