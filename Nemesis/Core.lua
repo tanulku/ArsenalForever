@@ -113,10 +113,19 @@ function ns.ArmoryURL(rec)
   return base .. "?q=" .. (rec.name:gsub("%s+", "%%20"))
 end
 
+local classColorCache = {}
+local DEFAULT_CLASS_COLOR = { 0.8, 0.8, 0.8 }
 function ns.ClassColor(classFile)
-  local c = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
-  if c then return { c.r, c.g, c.b } end
-  return { 0.8, 0.8, 0.8 }
+  if not classFile then return DEFAULT_CLASS_COLOR end
+  local cached = classColorCache[classFile]
+  if cached then return cached end
+  local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
+  if c then
+    cached = { c.r, c.g, c.b }
+    classColorCache[classFile] = cached
+    return cached
+  end
+  return DEFAULT_CLASS_COLOR
 end
 
 function ns.ClassName(classFile)

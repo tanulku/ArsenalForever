@@ -121,6 +121,7 @@ local function Apply(m, rec)
 end
 
 function NP:Mark(unit, rec)
+  if not ns:IsEnabled() then return end
   local plate = PlateFor(unit)
   if not plate then return end
   if not ns.settings.nameplateMarkers or rec.muted then

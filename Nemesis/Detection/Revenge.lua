@@ -30,6 +30,9 @@ function Revenge:OnPartyKill(attackerGUID, targetGUID)
 
   local now = GetTime()
   if recent[targetGUID] and now - recent[targetGUID] < 10 then return end
+  for g, t in pairs(recent) do
+    if now - t >= 10 then recent[g] = nil end
+  end
   recent[targetGUID] = now
 
   local trackable, reason = ns.ZoneRules:IsTrackable()

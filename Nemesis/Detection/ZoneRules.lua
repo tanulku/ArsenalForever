@@ -20,11 +20,11 @@ function Z:IsTrackable()
   local inInstance, instanceType = IsInInstance()
   inInstance, instanceType = ns.Safe(inInstance), ns.Safe(instanceType)
 
-  local battlefield = ns.Call("C_PvP.IsActiveBattlefield") == true
-  if instanceType == "arena" or ns.Call("IsActiveBattlefieldArena") == true then
+  local battlefield = ns.Safe(ns.Call("C_PvP.IsActiveBattlefield")) == true
+  if instanceType == "arena" or ns.Safe(ns.Call("IsActiveBattlefieldArena")) == true then
     return false, "arena"
   end
-  if instanceType == "pvp" or battlefield or ns.Call("C_PvP.IsBattleground") == true then
+  if instanceType == "pvp" or battlefield or ns.Safe(ns.Call("C_PvP.IsBattleground")) == true then
     if s.excludeBattlegrounds ~= false then return false, "battleground" end
     return true, "battleground (allowed by settings)"
   end

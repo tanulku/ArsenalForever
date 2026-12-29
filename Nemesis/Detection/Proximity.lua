@@ -67,13 +67,16 @@ end
 
 -- Re-evaluates visible plates after the ledger changes (no alerts).
 function P:Rescan()
+  if not ns:IsEnabled() then return end
   if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
   for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
-    local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
-    if unit then
-      local rec = self:MatchUnit(unit)
-      plateKeys[unit] = rec and rec.key or nil
-      ns:Fire(rec and "ENEMY_PLATE" or "ENEMY_PLATE_REMOVED", unit, rec)
+    if plate and not (plate.IsForbidden and plate:IsForbidden()) then
+      local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+      if unit then
+        local rec = self:MatchUnit(unit)
+        plateKeys[unit] = rec and rec.key or nil
+        ns:Fire(rec and "ENEMY_PLATE" or "ENEMY_PLATE_REMOVED", unit, rec)
+      end
     end
   end
 end
@@ -109,9 +112,16 @@ ns:Listen("LOGIN", function()
   ns:On("PLAYER_TARGET_CHANGED", function() Seen("target", false) end)
   ns:On("ZONE_CHANGED_NEW_AREA", RefreshZone)
   ns:On("ZONE_CHANGED", RefreshZone)
+  ns:On("ZONE_CHANGED_INDOORS", RefreshZone)
 end)
 
-ns:Listen("ENTERING_WORLD", RefreshZone)
+ns:Listen("ENTERING_WORLD", function()
+  wipe(plateKeys)
+  RefreshZone()
+end)
+ns:Listen("ENABLED_CHANGED", function(on)
+  if not on then wipe(plateKeys) end
+end)
 ns:Listen("SETTINGS_CHANGED", RefreshZone)
 
 ns:Listen("LEDGER_CHANGED", function(_, reason)

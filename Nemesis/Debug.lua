@@ -135,20 +135,22 @@ function Debug:DiagnosePlates()
     if ok and v ~= nil then print("  " .. cv .. " = " .. tostring(v)) end
   end
   for _, plate in ipairs(plates) do
-    local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
-    if not unit then
-      print("  - plate without unit token")
-    elseif plate.IsForbidden and plate:IsForbidden() then
-      print("  - " .. unit .. ": forbidden (protected by the game here)")
+    if plate and plate.IsForbidden and plate:IsForbidden() then
+      print("  - <forbidden plate>")
     else
-      local name = ns.Safe(UnitName(unit))
-      local guid = ns.Safe(UnitGUID(unit))
-      local isPlayer = ns.Safe(UnitIsPlayer(unit))
-      local hostile = ns.Safe(UnitCanAttack("player", unit))
-      local rec = guid and ns.Ledger:FindByGUID(guid)
-      print(string.format("  - %s name=%s player=%s attackable=%s guid=%s known=%s",
-        unit, tostring(name), tostring(isPlayer), tostring(hostile),
-        guid and "yes" or "hidden", rec and ns.DisplayName(rec) or "no"))
+      local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+      if not unit then
+        print("  - plate without unit token")
+      else
+        local name = ns.Safe(UnitName(unit))
+        local guid = ns.Safe(UnitGUID(unit))
+        local isPlayer = ns.Safe(UnitIsPlayer(unit))
+        local hostile = ns.Safe(UnitCanAttack("player", unit))
+        local rec = guid and ns.Ledger:FindByGUID(guid)
+        print(string.format("  - %s name=%s player=%s attackable=%s guid=%s known=%s",
+          unit, tostring(name), tostring(isPlayer), tostring(hostile),
+          guid and "yes" or "hidden", rec and ns.DisplayName(rec) or "no"))
+      end
     end
   end
 end
@@ -188,6 +190,9 @@ debugFrame:SetScript("OnEvent", function(_, event, ...)
 end)
 
 local debugActive = false
+function Debug:IsActive()
+  return debugActive
+end
 function Debug:SetActive(on)
   on = on and true or false
   if on == debugActive then return end

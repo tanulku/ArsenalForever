@@ -44,7 +44,9 @@ function ns:On(event, fn)
 end
 
 frame:SetScript("OnEvent", function(_, event, ...)
-  if ns.DebugTap then ns.DebugTap(event, ...) end
+  if ns.DebugTap and not (ns.Debug and ns.Debug.IsActive and ns.Debug:IsActive()) then
+    ns.DebugTap(event, ...)
+  end
   local list = eventHandlers[event]
   if list then SafeDispatch(list, ...) end
 end)

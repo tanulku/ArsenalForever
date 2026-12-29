@@ -196,9 +196,10 @@ local function NewRecord(key, info)
   }
 end
 
+local INFO_FIELDS = { "faction", "race", "class", "level" }
 -- Fills only the fields the client actually provided; never erases data.
 function Ledger:UpdateInfo(rec, info)
-  for _, f in ipairs({ "faction", "race", "class", "level" }) do
+  for _, f in ipairs(INFO_FIELDS) do
     if info[f] ~= nil then rec[f] = info[f] end
   end
   if info.realm and info.realm ~= "" and (not rec.realm or rec.realm == "") then rec.realm = info.realm end

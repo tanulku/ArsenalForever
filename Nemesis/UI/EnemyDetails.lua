@@ -250,8 +250,8 @@ function UI.EnemyDetails(parent)
     self.manual:SetText(string.format(L["Recorded rivalry %d  |  Your adjustment %+d"], rec.autoHate or 0, m))
 
     self.first:SetText(Where(rec.firstZone, nil))
-    self.lastDeath:SetText(rec.lastKilledPlayerAt > 0 and Where(rec.lastDeathZone, rec.lastKilledPlayerAt) or L["Never"])
-    self.lastSeen:SetText(rec.lastSeenAt > 0 and Where(rec.lastSeenZone, rec.lastSeenAt) or L["Never"])
+    self.lastDeath:SetText((rec.lastKilledPlayerAt or 0) > 0 and Where(rec.lastDeathZone, rec.lastKilledPlayerAt) or L["Never"])
+    self.lastSeen:SetText((rec.lastSeenAt or 0) > 0 and Where(rec.lastSeenZone, rec.lastSeenAt) or L["Never"])
     local deaths = tostring(rec.deathsTo or 0)
     if (rec.likelyDeaths or 0) > 0 then
       deaths = deaths .. "  " .. string.format(L["(%d likely)"], rec.likelyDeaths)

@@ -84,8 +84,10 @@ local function ScanVisible()
   DA:Observe("mouseover")
   if C_NamePlate and C_NamePlate.GetNamePlates then
     for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
-      local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
-      if unit then DA:Observe(unit) end
+      if plate and not (plate.IsForbidden and plate:IsForbidden()) then
+        local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+        if unit then DA:Observe(unit) end
+      end
     end
   end
 end

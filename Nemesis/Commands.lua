@@ -128,11 +128,11 @@ local function Debug(arg)
   local s = ns.settings
   if arg == "" then
     s.debug = not s.debug
-    ns.Debug:SetActive(s.debug and ns:IsEnabled())
+    if ns.Debug then ns.Debug:SetActive(s.debug and ns:IsEnabled()) end
     ns.Print(L["Debug mode"] .. ": " .. (s.debug and "ON" or "OFF"))
   elseif arg == "on" or arg == "off" then
     s.debug = arg == "on"
-    ns.Debug:SetActive(s.debug and ns:IsEnabled())
+    if ns.Debug then ns.Debug:SetActive(s.debug and ns:IsEnabled()) end
     ns.Print(L["Debug mode"] .. ": " .. (s.debug and "ON" or "OFF"))
   elseif arg == "events" then
     ns.Debug:PrintEvents(30)
