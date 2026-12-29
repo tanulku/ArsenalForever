@@ -44,6 +44,7 @@ local spells = {}   -- { id, name, harm, help, pet, mn, mx } (mn, mx: the reach,
 local rangesAt = -math.huge
 local rangesDirty = false
 local nilStepGUID
+local nilStepHostile
 local nilSteps = {}
 
 if CreateFrame then
@@ -180,7 +181,10 @@ end
 
 local function ReadRanges(sp)
   local info = C_Spell.GetSpellInfo(sp.id)
-  sp.mn, sp.mx = info and info.minRange or 0, info and info.maxRange or 0
+  local mn = info and info.minRange
+  local mx = info and info.maxRange
+  sp.mn = (mn ~= nil and not issecret(mn)) and mn or 0
+  sp.mx = (mx ~= nil and not issecret(mx)) and mx or 0
 end
 
 local function Step(range)
@@ -214,22 +218,35 @@ function R:Build()
   for _, id in ipairs(Spellbook()) do
     local info = C_Spell.GetSpellInfo(id)
     if info then
-      local harm, help
-      if not seen[info.name] then
-        seen[info.name] = true
-        -- Only harmful and helpful spells are ever checked (see Measure).
-        harm, help = C_Spell.IsSpellHarmful(id), C_Spell.IsSpellHelpful(id)
-        if harm or help then
-          spells[#spells + 1] = {
-            id = id, name = info.name, harm = harm, help = help,
-            pet = IsPetSpell(info.name),
-            mn = info.minRange or 0, mx = info.maxRange or 0,
-          }
+      local name = info.name
+      if name and not issecret(name) then
+        local harm, help
+        if not seen[name] then
+          seen[name] = true
+          -- Only harmful and helpful spells are ever checked (see Measure).
+          local rawHarm = C_Spell.IsSpellHarmful(id)
+          local rawHelp = C_Spell.IsSpellHelpful(id)
+          harm = (rawHarm ~= nil and not issecret(rawHarm)) and rawHarm or false
+          help = (rawHelp ~= nil and not issecret(rawHelp)) and rawHelp or false
+          local mn = info.minRange
+          local mx = info.maxRange
+          if harm or help then
+            spells[#spells + 1] = {
+              id = id, name = name, harm = harm, help = help,
+              pet = IsPetSpell(name),
+              mn = (mn ~= nil and not issecret(mn)) and mn or 0,
+              mx = (mx ~= nil and not issecret(mx)) and mx or 0,
+            }
+          end
         end
-      end
-      if info.name and not issecret(info.name) then
-        if harm == nil then harm = C_Spell.IsSpellHarmful(id) end
-        if help == nil then help = C_Spell.IsSpellHelpful(id) end
+        if harm == nil then
+          local rawHarm = C_Spell.IsSpellHarmful(id)
+          harm = (rawHarm ~= nil and not issecret(rawHarm)) and rawHarm or false
+        end
+        if help == nil then
+          local rawHelp = C_Spell.IsSpellHelpful(id)
+          help = (rawHelp ~= nil and not issecret(rawHelp)) and rawHelp or false
+        end
         local auto = AUTO_IDS[id] and true or false
         if not auto and C_Spell.IsAutoRepeatSpell then
           local a = C_Spell.IsAutoRepeatSpell(id)
@@ -239,7 +256,9 @@ function R:Build()
           local a = C_Spell.IsAutoAttackSpell(id)
           if a and not issecret(a) then auto = true end
         end
-        local ab = seenAb[info.name]
+        local mn = info.minRange
+        local mx = info.maxRange
+        local ab = seenAb[name]
         if ab then
           ab.id = id
           if harm then ab.harm = true end
@@ -248,15 +267,15 @@ function R:Build()
         else
           ab = {
             id = id,
-            name = info.name,
+            name = name,
             harm = harm and true or false,
             help = help and true or false,
-            pet = IsPetSpell(info.name),
-            min = info.minRange or 0,
-            max = info.maxRange or 0,
+            pet = IsPetSpell(name),
+            min = (mn ~= nil and not issecret(mn)) and mn or 0,
+            max = (mx ~= nil and not issecret(mx)) and mx or 0,
             auto = auto,
           }
-          seenAb[info.name] = ab
+          seenAb[name] = ab
           R.abilities[#R.abilities + 1] = ab
         end
       end
@@ -310,7 +329,8 @@ function R:Measure(unit, wantDetail)
       if sp.mx > 0 then ReadRanges(sp) end
     end
   end
-  local hostile = UnitCanAttack("player", unit) and true or false
+  local rawHostile = UnitCanAttack("player", unit)
+  local hostile = (rawHostile ~= nil and not issecret(rawHostile) and rawHostile) and true or false
   R.hostile = hostile
   -- The game blocks item and interact checks on friendly units in combat.
   local restricted = InCombatLockdown() and not hostile
@@ -327,8 +347,9 @@ function R:Measure(unit, wantDetail)
     local guid = UnitGUID(unit)
     if not issecret(guid) and guid ~= nil then
       useNilCache = true
-      if guid ~= nilStepGUID then
+      if guid ~= nilStepGUID or hostile ~= nilStepHostile then
         nilStepGUID = guid
+        nilStepHostile = hostile
         wipe(nilSteps)
       end
     end

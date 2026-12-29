@@ -114,15 +114,19 @@ banner:SetScript("OnUpdate", function(self, dt)
   end
 end)
 
+local issecret = ns.IsSecret or issecretvalue or function() return false end
+
 function KB:Show(victim)
-  if victim and not (issecretvalue and issecretvalue(victim)) and Ambiguate then
+  if victim ~= nil and not issecret(victim) and Ambiguate then
     victim = Ambiguate(victim, "short")
   end
-  if not pcall(banner.victim.SetText, banner.victim, victim or "") then banner.victim:SetText("") end
+  local display = victim
+  if display == nil then display = "" end
+  if not pcall(banner.victim.SetText, banner.victim, display) then banner.victim:SetText("") end
   elapsed = 0
   banner:SetAlpha(1)
   banner:Show()
-  if ns.db.killSound then PlaySound(ABBEY_BELL, "Master") end
+  if ns.db and ns.db.killSound then PlaySound(ABBEY_BELL, "Master") end
 end
 
 -- Forever keeps the combat log (and its "You killed X" lines) for the Blizzard UI, and PARTY_KILL
@@ -143,8 +147,6 @@ local PAIR = 1.5                  -- s; how long after a killing blow its honour
 local SCORE_POLL = 1.1            -- s; minimum interval between RequestBattlefieldScoreData calls
 local SCORE_WINDOW = 3.5          -- s; keep retrying BG score requests after a kill
 local SEED_WINDOW = 8.0           -- s; keep polling on BG entry until knownBGKB is seeded
-
-local issecret = issecretvalue or function() return false end
 
 local function Readable(v)
   return not issecret(v) and v ~= nil
@@ -314,7 +316,7 @@ local function Alert(name, confirmed)
   if not confirmed and now - lastAlert < DEDUPE then return end
   lastAlert = now
   Dbg("ALERT killing blow")
-  if ns.db.killAlert then KB:Show(name) end
+  if ns.db and ns.db.killAlert then KB:Show(name) end
 end
 
 -- Is the victim a player? true / false from a readable GUID or unit token, nil when it is secret.
@@ -341,10 +343,17 @@ end
 
 -- The victim's name. A secret name can still be shown, just not read.
 local function VictimName(guid)
-  local fn = Readable(guid) and PlayerNameByGUID or UnitNameFromGUID
-  if not fn then return nil end
-  local ok, name = pcall(fn, guid)
-  return ok and name or nil
+  if Readable(guid) then
+    if GetPlayerInfoByGUID then
+      local ok, name = pcall(PlayerNameByGUID, guid)
+      if ok and name ~= nil then return name end
+    end
+  end
+  if UnitNameFromGUID then
+    local ok, name = pcall(UnitNameFromGUID, guid)
+    if ok and name ~= nil then return name end
+  end
+  return nil
 end
 
 local function QueuePending(name, confirmed)
@@ -360,6 +369,7 @@ end
 
 -- Notes a killing blow if your total went up since last time.
 local function CheckTotal()
+  if not active then return end
   local n = TotalKB()
   if not n then return end
   local now = GetTime()
@@ -386,7 +396,7 @@ end
 
 local function OnBattlefieldScore()
   local n = BattlegroundKB()
-  Dbg("UPDATE_BATTLEFIELD_SCORE bg=%s known=%s", Str(n), Str(knownBGKB))
+  if debug then Dbg("UPDATE_BATTLEFIELD_SCORE bg=%s known=%s", Str(n), Str(knownBGKB)) end
   if not n then return end
   local now = GetTime()
   if knownBGKB == nil then
@@ -421,7 +431,7 @@ end
 
 local function OnHonourableKill()
   local now = GetTime()
-  Dbg("honourable kill, total=%s bg=%s", Str(TotalKB()), Str(knownBGKB))
+  if debug then Dbg("honourable kill, total=%s bg=%s", Str(TotalKB()), Str(knownBGKB)) end
   lastHK = now
   if InPvPInstance() then RequestBGScoreSoon(false) end
   if knownBGKB == nil and TotalKB() then
@@ -441,7 +451,7 @@ end
 local function IsMe(guid)
   if Readable(guid) then return guid == UnitGUID("player") end
   local ok, token = pcall(UnitTokenFromGUID or error, guid)
-  Dbg("  attacker token=%s", ok and Str(token) or "error")
+  if debug then Dbg("  attacker token=%s", ok and Str(token) or "error") end
   if ok and Readable(token) then
     local me = UnitIsUnit(token, "player")
     return Readable(me) and me or false
@@ -453,8 +463,10 @@ local function OnPartyKill(attackerGUID, targetGUID)
   if attackerGUID == nil or targetGUID == nil then return end
   local now = GetTime()
   local isPlayer = VictimIsPlayer(targetGUID)
-  Dbg("PARTY_KILL attacker=%s target=%s player=%s total=%s bg=%s", Str(attackerGUID), Str(targetGUID),
-    Str(isPlayer), Str(TotalKB()), Str(knownBGKB))
+  if debug then
+    Dbg("PARTY_KILL attacker=%s target=%s player=%s total=%s bg=%s", Str(attackerGUID), Str(targetGUID),
+      Str(isPlayer), Str(TotalKB()), Str(knownBGKB))
+  end
   local name = isPlayer ~= false and VictimName(targetGUID) or nil
   lastKill = { at = now, isPlayer = isPlayer, name = name }
   if isPlayer == false then return end
@@ -467,7 +479,7 @@ local function OnPartyKill(attackerGUID, targetGUID)
   elseif (isPlayer or InPvPInstance()) and IsMe(attackerGUID) then
     if isPlayer == true then
       Alert(lastPlayerKill.name, false)
-    elseif lastHK and lastHK >= now and now - lastHK <= PAIR then
+    elseif lastHK and now >= lastHK and now - lastHK <= PAIR then
       lastHK = nil
       Alert(lastPlayerKill.name, false)
     else
@@ -493,7 +505,7 @@ events:SetScript("OnEvent", function(_, event, a, b)
   if event == "PARTY_KILL" then
     OnPartyKill(a, b)
   elseif event == "PLAYER_PVP_KILLS_CHANGED" then
-    if a == "player" then OnHonourableKill() end
+    if Readable(a) and a == "player" then OnHonourableKill() end
   elseif event == "UPDATE_BATTLEFIELD_SCORE" then
     OnBattlefieldScore()
   else
@@ -523,12 +535,13 @@ end
 function KB:ToggleDebug()
   debug = not debug
   ns.Print("killing blow debug " .. (debug and "on: details print here during kills." or "off."))
-  Register(debug or ns.db.killAlert)
-  Dbg("total=%s bg=%s", Str(TotalKB()), Str(BattlegroundKB()))
+  Register(debug or (ns.db and ns.db.killAlert))
+  if debug then Dbg("total=%s bg=%s", Str(TotalKB()), Str(BattlegroundKB())) end
 end
 
 function KB:ApplySettings()
-  banner:SetScale(ns.db.scale)
+  if not ns.db then return end
+  banner:SetScale(ns.db.scale or 1)
   Register(ns.db.killAlert or debug)
   if not ns.db.killAlert then banner:Hide() end
 end

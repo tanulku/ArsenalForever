@@ -74,8 +74,12 @@ end)
 holder:SetScript("OnHide", function(self)
   if moving then self:GetScript("OnDragStop")(self) end
   UpdateMouse()
+  if not unlocked then shift:UnregisterAllEvents() end
 end)
-holder:SetScript("OnShow", UpdateMouse)
+holder:SetScript("OnShow", function()
+  UpdateMouse()
+  if eventsOn then pcall(shift.RegisterEvent, shift, "MODIFIER_STATE_CHANGED") end
+end)
 
 -- The blue box shown while unlocked.
 local drag = CreateFrame("Frame", nil, holder, "BackdropTemplate")
@@ -134,9 +138,11 @@ local function Build()
   overlay:SetFrameLevel(bar:GetFrameLevel() + 3)
   holder.time = overlay:CreateFontString(nil, "OVERLAY")
   holder.time:SetFont(FONT, 10, "OUTLINE")
+  if not holder.time:GetFont() then holder.time:SetFont("Fonts\\FRIZQT__.TTF", 10, "OUTLINE") end
   holder.time:SetPoint("RIGHT", -4, 0)
   holder.spell = overlay:CreateFontString(nil, "OVERLAY")
   holder.spell:SetFont(FONT, 10, "OUTLINE")
+  if not holder.spell:GetFont() then holder.spell:SetFont("Fonts\\FRIZQT__.TTF", 10, "OUTLINE") end
   holder.spell:SetPoint("LEFT", 4, 0)
   holder.spell:SetPoint("RIGHT", holder.time, "LEFT", -4, 0)
   holder.spell:SetWordWrap(false)
@@ -146,12 +152,15 @@ end
 -- Your current cast or channel; while unlocked a half-full sample to drag, else hidden.
 local function Read()
   local name, _, _, startMS, endMS = UnitCastingInfo("player")
+  local hasName = name ~= nil and (issecret(name) or name ~= "")
   channel = false
-  if not name then
+  if not hasName then
     name, _, _, startMS, endMS = UnitChannelInfo("player")
-    channel = name ~= nil
+    hasName = name ~= nil and (issecret(name) or name ~= "")
+    channel = hasName
   end
-  if not bar or not ns.db or not ns.db.castbar or not name or not startMS or issecret(startMS) or issecret(endMS) then
+  if not bar or not ns.db or not ns.db.castbar or not hasName
+    or startMS == nil or endMS == nil or issecret(startMS) or issecret(endMS) then
     startT = nil
     if unlocked and bar and ns.db and ns.db.castbar then
       channel = false
@@ -207,7 +216,9 @@ local function SyncEvents(on)
   for _, ev in ipairs(CAST_EVENTS) do
     pcall(events.RegisterUnitEvent, events, ev, "player")
   end
-  pcall(shift.RegisterEvent, shift, "MODIFIER_STATE_CHANGED")
+  if unlocked or holder:IsShown() then
+    pcall(shift.RegisterEvent, shift, "MODIFIER_STATE_CHANGED")
+  end
 end
 
 ns.CastBar = {}
@@ -222,6 +233,11 @@ end
 
 function ns.CastBar:SetUnlocked(on)
   unlocked = on
+  if on then
+    pcall(shift.RegisterEvent, shift, "MODIFIER_STATE_CHANGED")
+  elseif not holder:IsShown() then
+    shift:UnregisterAllEvents()
+  end
   UpdateMouse()
   drag:SetShown(on)
   Read()

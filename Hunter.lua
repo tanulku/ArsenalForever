@@ -111,15 +111,25 @@ local growlName, biteName, clawName = "Growl", "Bite", "Claw"
 local growlLower, biteLower, clawLower = "growl", "bite", "claw"
 local dismissName, eyesName = "Dismiss Pet", "Eyes of the Beast"
 
-local function RefreshSpellNames()
-  growlName = StripRank(SpellName(GROWL_BASE, "Growl")) or "Growl"
-  biteName = StripRank(SpellName(BITE_BASE, "Bite")) or "Bite"
-  clawName = StripRank(SpellName(CLAW_BASE, "Claw")) or "Claw"
-  growlLower = growlName:lower()
-  biteLower = biteName:lower()
-  clawLower = clawName:lower()
-  dismissName = StripRank(SpellName(DISMISS_ID, "Dismiss Pet")) or "Dismiss Pet"
-  eyesName = StripRank(SpellName(EYES_ID, "Eyes of the Beast")) or "Eyes of the Beast"
+local BG_URGENT_LO = CreateColor(unpack(BG_URGENT.lo))
+local BG_URGENT_HI = CreateColor(unpack(BG_URGENT.hi))
+local BG_ADVISORY_LO = CreateColor(unpack(BG_ADVISORY.lo))
+local BG_ADVISORY_HI = CreateColor(unpack(BG_ADVISORY.hi))
+local spellNamesReady = false
+
+local function RefreshSpellNames(force)
+  if spellNamesReady and not force then return end
+  local g = StripRank(SpellName(GROWL_BASE))
+  local b = StripRank(SpellName(BITE_BASE))
+  local c = StripRank(SpellName(CLAW_BASE))
+  local d = StripRank(SpellName(DISMISS_ID))
+  local e = StripRank(SpellName(EYES_ID))
+  if g then growlName = g; growlLower = g:lower() end
+  if b then biteName = b; biteLower = b:lower() end
+  if c then clawName = c; clawLower = c:lower() end
+  if d then dismissName = d end
+  if e then eyesName = e end
+  if g and b and c and d and e then spellNamesReady = true end
 end
 
 local function MatchAbility(name, spellID)
@@ -248,11 +258,13 @@ end
 
 fixBtn.title = fixBtn:CreateFontString(nil, "OVERLAY")
 fixBtn.title:SetFont(FONT, 17, "OUTLINE")
+if not fixBtn.title:GetFont() then fixBtn.title:SetFont("Fonts\\FRIZQT__.TTF", 17, "OUTLINE") end
 fixBtn.title:SetPoint("BOTTOM", fixBtn, "CENTER", 0, -1)
 fixBtn.title:SetTextColor(unpack(URGENT_TITLE))
 
 fixBtn.sub = fixBtn:CreateFontString(nil, "OVERLAY")
 fixBtn.sub:SetFont(FONT, 11, "OUTLINE")
+if not fixBtn.sub:GetFont() then fixBtn.sub:SetFont("Fonts\\FRIZQT__.TTF", 11, "OUTLINE") end
 fixBtn.sub:SetPoint("TOP", fixBtn, "CENTER", 0, -4)
 fixBtn.sub:SetTextColor(1, 0.88, 0.55)
 
@@ -261,10 +273,13 @@ local function StyleFixBtn(urgent)
   fixBtn.isUrgent = urgent and true or false
   local border = fixBtn.isUrgent and URGENT_BORDER or ADVISORY_BORDER
   local titleC = fixBtn.isUrgent and URGENT_TITLE or ADVISORY_TITLE
-  local grad = fixBtn.isUrgent and BG_URGENT or BG_ADVISORY
   fixBtn:SetBackdropBorderColor(unpack(border))
   fixBtn.title:SetTextColor(unpack(titleC))
-  fixBg:SetGradient("HORIZONTAL", CreateColor(unpack(grad.lo)), CreateColor(unpack(grad.hi)))
+  if fixBtn.isUrgent then
+    fixBg:SetGradient("HORIZONTAL", BG_URGENT_LO, BG_URGENT_HI)
+  else
+    fixBg:SetGradient("HORIZONTAL", BG_ADVISORY_LO, BG_ADVISORY_HI)
+  end
 end
 
 fixBtn:SetScript("OnEnter", function(self)
@@ -302,12 +317,14 @@ end
 
 warnBanner.title = warnBanner:CreateFontString(nil, "OVERLAY")
 warnBanner.title:SetFont(FONT, 18, "OUTLINE")
+if not warnBanner.title:GetFont() then warnBanner.title:SetFont("Fonts\\FRIZQT__.TTF", 18, "OUTLINE") end
 warnBanner.title:SetPoint("BOTTOM", warnBanner, "CENTER", 0, -1)
 warnBanner.title:SetTextColor(unpack(URGENT_TITLE))
 warnBanner.title:SetText("GROWL IS ON!")
 
 warnBanner.sub = warnBanner:CreateFontString(nil, "OVERLAY")
 warnBanner.sub:SetFont(FONT, 11, "OUTLINE")
+if not warnBanner.sub:GetFont() then warnBanner.sub:SetFont("Fonts\\FRIZQT__.TTF", 11, "OUTLINE") end
 warnBanner.sub:SetPoint("TOP", warnBanner, "CENTER", 0, -4)
 warnBanner.sub:SetTextColor(1, 0.88, 0.55)
 
@@ -374,7 +391,7 @@ local bindOwner = CreateFrame("Frame", "ArsenalForeverPetBindOwner", UIParent)
 local bindButtons = {}
 for _, def in ipairs(BIND_ACTIONS) do
   local b = CreateFrame("Button", def.btnName, UIParent, "SecureActionButtonTemplate")
-  b:RegisterForClicks("AnyDown")
+  b:RegisterForClicks("AnyDown", "AnyUp")
   b:SetAttribute("type", "macro")
   b:SetAttribute("macrotext", def.macro)
   bindButtons[def.key] = b
@@ -545,33 +562,40 @@ for _, side in ipairs({ "TOP", "BOTTOM" }) do
   line:SetPoint(side .. "RIGHT", -1, side == "TOP" and -1 or 1)
 end
 
+local dungeonBarMoving = false
 dungeonBar:SetScript("OnDragStart", function(self)
   if IsShiftKeyDown and IsShiftKeyDown() and not InCombatLockdown() then
+    dungeonBarMoving = true
     self:StartMoving()
   end
 end)
 dungeonBar:SetScript("OnDragStop", function(self)
+  if not dungeonBarMoving then return end
+  dungeonBarMoving = false
+  if InCombatLockdown() then return end
   self:StopMovingOrSizing()
-  if not InCombatLockdown() and ns.db then
+  if ns.db then
     local x, y = self:GetCenter()
     local s = self:GetEffectiveScale() / UIParent:GetEffectiveScale()
-    if x and y then
+    if x and y and s and s > 0 then
       x, y = x * s, y * s
       ns.db.hunterDungeonPos = { "CENTER", "BOTTOMLEFT", x, y }
       self:ClearAllPoints()
-      self:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
+      self:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x / s, y / s)
     end
   end
 end)
 
 local function ApplyDungeonBarPos()
   if InCombatLockdown() then return end
+  local s = dungeonBar:GetEffectiveScale() / UIParent:GetEffectiveScale()
+  if not s or s <= 0 then s = 1 end
   dungeonBar:ClearAllPoints()
   local p = ns.db and ns.db.hunterDungeonPos
   if p and p[1] and p[2] and p[3] and p[4] then
-    dungeonBar:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+    dungeonBar:SetPoint(p[1], UIParent, p[2], p[3] / s, p[4] / s)
   else
-    dungeonBar:SetPoint("TOP", UIParent, "CENTER", 0, -210)
+    dungeonBar:SetPoint("TOP", UIParent, "CENTER", 0, -210 / s)
   end
 end
 
@@ -757,7 +781,7 @@ local function ScanPetSpells()
   end
 
   -- Pass 2: Pet Spellbook fallback for abilities not placed on the Pet Action Bar.
-  if HasPetSpells then
+  if HasPetSpells and not (found.growl and found.bite and found.claw) then
     local okCount, rawCount = pcall(HasPetSpells)
     local numSpells = okCount and CleanNum(rawCount) or nil
     if numSpells and numSpells > 0 then
@@ -943,7 +967,7 @@ Sync = function()
     end
   else
     pendingPostCombat = true
-    if (zone == "pvp" or zone == "instance") and found.growl and found.growl.enabled == true then
+    if growlDanger then
       if ns.db.hunterGrowlWarn and not fixBtn:IsShown() then
         local now = GetTime()
         if now - lastWarnAt >= WARN_COOLDOWN then
@@ -991,6 +1015,8 @@ end)
 ---------------------------------------------------------------------------
 -- Events (registered only while at least one Hunter option is enabled)
 ---------------------------------------------------------------------------
+local pendingDisableCleanup = false
+local lastHunterSig, lastHunterScale
 local events = CreateFrame("Frame")
 events:SetScript("OnEvent", function(_, event)
   if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
@@ -1012,25 +1038,58 @@ events:SetScript("OnEvent", function(_, event)
     pendingPostCombat = false
     dungeonBar:SetAlpha(1)
     if bindingsDirty then ApplyBindings() end
-    if not AnyFeatureEnabled() and not bindingsDirty then
+    if pendingDisableCleanup and not AnyFeatureEnabled() then
+      pendingDisableCleanup = false
+      fixBtn:Hide()
+      syncBtn:SetAttribute("macrotext", "")
+      if not dungeonPreviewActive then dungeonBar:Hide() end
+    end
+    if not AnyFeatureEnabled() and not bindingsDirty and not pendingDisableCleanup then
       events:UnregisterEvent("PLAYER_REGEN_ENABLED")
       return
     end
     ScheduleSync(0.15)
   elseif event == "PLAYER_REGEN_DISABLED" then
+    if dungeonBarMoving then
+      dungeonBarMoving = false
+      dungeonBar:StopMovingOrSizing()
+    end
     if dungeonBar:IsShown() then dungeonBar:SetAlpha(0.35) end
     ScheduleSync(0.1)
   end
 end)
 
 function H:ApplySettings()
-  local s = (ns.db and ns.db.scale) or 1
-  warnBanner:SetScale(s)
-  if not InCombatLockdown() then
-    fixBtn:SetScale(s)
-    dungeonBar:SetScale(s)
-    ApplyDungeonBarPos()
+  local db = ns.db
+  local s = (db and db.scale) or 1
+  local sig = table.concat({
+    tostring(db and db.hunterGrowlOffPvP and true or false),
+    tostring(db and db.hunterGrowlOffInstance and true or false),
+    tostring(db and db.hunterGrowlOnWorld and true or false),
+    tostring(db and db.hunterBiteClawPvP and true or false),
+    tostring(db and db.hunterGrowlWarn and true or false),
+    tostring(db and db.hunterTrainWarn and true or false),
+    tostring(db and db.hunterDungeonHelper and true or false),
+    NormalizeKey(db and db.hunterKeyDefensive),
+    NormalizeKey(db and db.hunterKeyRecall),
+    NormalizeKey(db and db.hunterKeyAttack),
+    NormalizeKey(db and db.hunterKeyMove),
+  }, ":")
+
+  if s ~= lastHunterScale then
+    lastHunterScale = s
+    warnBanner:SetScale(s)
+    if not InCombatLockdown() then
+      fixBtn:SetScale(s)
+      dungeonBar:SetScale(s)
+      ApplyDungeonBarPos()
+    end
   end
+
+  if sig == lastHunterSig then
+    return
+  end
+  lastHunterSig = sig
 
   dismissedZone = nil
   dismissedPetKey = nil
@@ -1048,18 +1107,22 @@ function H:ApplySettings()
     warnBanner:Hide()
     ApplyBindings()
     if not InCombatLockdown() then
+      pendingDisableCleanup = false
       fixBtn:Hide()
       syncBtn:SetAttribute("macrotext", "")
       if not dungeonPreviewActive then dungeonBar:Hide() end
+    else
+      pendingDisableCleanup = true
     end
-    if bindingsDirty then
+    if bindingsDirty or pendingDisableCleanup then
       pcall(events.RegisterEvent, events, "PLAYER_REGEN_ENABLED")
     end
     NotifyUI()
     return
   end
 
-  if not InCombatLockdown() and not ns.db.hunterDungeonHelper and not dungeonPreviewActive then
+  pendingDisableCleanup = false
+  if not InCombatLockdown() and not db.hunterDungeonHelper and not dungeonPreviewActive then
     dungeonBar:Hide()
   end
 
@@ -1094,7 +1157,7 @@ function H:StatusText()
   if not AnyFeatureEnabled() then
     return "Idle (0% CPU) — all Smart Pet Autocast options are turned off."
   end
-  local _, zoneLabel = GetZoneKind()
+  local zone, zoneLabel = GetZoneKind()
   if not PetAlive() then
     return zoneLabel .. "  •  No living pet summoned — will check when you summon one."
   end
@@ -1102,7 +1165,7 @@ function H:StatusText()
   if not anySpell then
     return zoneLabel .. "  •  Waiting for pet bar to load..."
   end
-  local mismatchLines = BuildPlan(GetZoneKind(), found)
+  local mismatchLines = BuildPlan(zone, found)
   local parts = {
     zoneLabel,
     EntryLabel(found.growl, growlName),

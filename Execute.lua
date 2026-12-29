@@ -1,4 +1,4 @@
--- ArsenalForever - Low-Health Execute Nameplate Marker (Proof of Concept)
+-- ArsenalForever - Low-Health Execute Nameplate Marker
 -- Modular, event-only overlay system for WoW Forever (Interface: 16001).
 -- Highlights every visible hostile enemy nameplate below the HP threshold at once
 -- using Blizzard's secret-safe C_CurveUtil.CreateCurve() + UnitHealthPercent()
@@ -202,11 +202,13 @@ local function AnchorOverlay(ov, plate)
   local yOff = BASE_Y + OffsetY()
   local target = plate
   local nem = plate.ArsenalNemesisMarker
-  if nem and nem.IsShown and nem:IsShown() then
+  local nemShown = nem and nem.IsShown and nem:IsShown()
+  if Readable(nemShown) and nemShown then
     target = nem
   else
     local name = plate.UnitFrame and plate.UnitFrame.name
-    if name and name.IsShown and name:IsShown() then
+    local nameShown = name and name.IsShown and name:IsShown()
+    if Readable(nameShown) and nameShown then
       target = name
     end
   end
@@ -316,7 +318,8 @@ local function RefreshHealthOnly(unit)
     return
   end
   local nem = plate.ArsenalNemesisMarker
-  local nemShown = (nem and nem.IsShown and nem:IsShown()) and true or false
+  local rawNemShown = nem and nem.IsShown and nem:IsShown()
+  local nemShown = (Readable(rawNemShown) and rawNemShown) and true or false
   if nemShown ~= (ov.anchorRef == nem and nem ~= nil) then
     AnchorOverlay(ov, plate)
   end
@@ -326,13 +329,10 @@ end
 
 local function HideAll()
   for plate, ov in pairs(createdOverlays) do
-    if ov then
-      ov:SetAlpha(0)
-      ov:Hide()
-    end
-    if plate and plate.ArsenalExecuteMarker then
-      plate.ArsenalExecuteMarker:SetAlpha(0)
-      plate.ArsenalExecuteMarker:Hide()
+    local frame = ov or (plate and not (plate.IsForbidden and plate:IsForbidden()) and plate.ArsenalExecuteMarker)
+    if frame then
+      frame:SetAlpha(0)
+      frame:Hide()
     end
   end
   wipe(activePlates)
@@ -343,9 +343,11 @@ local function RescanAll()
   local ok, plates = pcall(C_NamePlate.GetNamePlates)
   if not ok or type(plates) ~= "table" then return end
   for _, plate in ipairs(plates) do
-    local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
-    if Readable(unit) and type(unit) == "string" then
-      RefreshUnit(unit)
+    if plate and not (plate.IsForbidden and plate:IsForbidden()) then
+      local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+      if Readable(unit) and type(unit) == "string" then
+        RefreshUnit(unit)
+      end
     end
   end
 end
@@ -366,14 +368,15 @@ evFrame:SetScript("OnEvent", function(_, event, arg1)
     end
     activePlates[arg1] = nil
   elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
-    if activePlates[arg1] then
+    if Readable(arg1) and activePlates[arg1] then
       RefreshHealthOnly(arg1)
     end
   elseif event == "UNIT_FACTION" then
-    if activePlates[arg1] or (Readable(arg1) and type(arg1) == "string" and arg1:sub(1, 9) == "nameplate") then
+    if Readable(arg1) and (activePlates[arg1] or (type(arg1) == "string" and arg1:sub(1, 9) == "nameplate")) then
       RefreshUnit(arg1)
     end
   elseif event == "PLAYER_ENTERING_WORLD" then
+    HideAll()
     RescanAll()
   end
 end)
@@ -407,12 +410,13 @@ end
 local LOCK_COMMANDS = { "NAMEPLATES", "ALLNAMEPLATES" } -- leave FRIENDNAMEPLATES (Shift+V) alone
 local lockOwner = CreateFrame("Frame", "ArsenalForeverNameplateLockOwner", UIParent)
 local lockNoopBtn = CreateFrame("Button", "ArsenalForeverNameplateLockBtn", UIParent, "SecureActionButtonTemplate")
-lockNoopBtn:RegisterForClicks("AnyDown")
+lockNoopBtn:RegisterForClicks("AnyDown", "AnyUp")
 lockNoopBtn:Hide()
 
 local lockEvFrame = CreateFrame("Frame")
 local lockPending = false
 local lockEventState = nil
+local applyingLock = false
 
 local function IsLockEnabled()
   return (ns.db and ns.db.execLockNameplates) and true or false
@@ -460,10 +464,13 @@ local function SyncLockEvents(want, needCombatEnd)
 end
 
 local function ApplyNameplateLock()
+  if applyingLock then return end
+  applyingLock = true
   local want = IsLockEnabled()
   if InCombatLockdown() then
     lockPending = true
     SyncLockEvents(want, true)
+    applyingLock = false
     return
   end
   lockPending = false
@@ -479,6 +486,7 @@ local function ApplyNameplateLock()
   else
     SyncLockEvents(false, false)
   end
+  applyingLock = false
 end
 
 lockEvFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
@@ -500,10 +508,24 @@ lockEvFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
   end
 end)
 
+local lastExecSig
 function E:ApplySettings()
+  local db = ns.db
+  local sig = table.concat({
+    tostring(db and db.execPlayers and true or false),
+    tostring(db and db.execNPCs and true or false),
+    tostring(Threshold()),
+    tostring(OffsetY()),
+    tostring(IsLockEnabled()),
+    tostring((db and db.execStyle) or DEFAULT_STYLE),
+  }, ":")
+  local changed = (sig ~= lastExecSig)
+  lastExecSig = sig
   EnsureCurve()
   UpdateTestPreviewVisual()
-  ApplyNameplateLock()
+  if changed or lockPending then
+    ApplyNameplateLock()
+  end
   if IsEnabled() then
     evFrame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
     evFrame:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
@@ -511,7 +533,7 @@ function E:ApplySettings()
     evFrame:RegisterEvent("UNIT_MAXHEALTH")
     evFrame:RegisterEvent("UNIT_FACTION")
     evFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
-    RescanAll()
+    if changed then RescanAll() end
   else
     evFrame:UnregisterAllEvents()
     testUnit = nil
@@ -553,7 +575,6 @@ function E:Test()
   testSeq = testSeq + 1
   local seq = testSeq
   local style = ActiveStyle()
-  local pct = Threshold()
 
   -- Hide previous standalone preview before showing a new one.
   if testFrame then testFrame:Hide() end
@@ -616,7 +637,7 @@ function E:Debug()
   local curveBuilt = EnsureCurve() and true or false
 
   ns.Print(string.format(
-    "Execute PoC: enabled=%s threshold=%d%% offsetY=%+d players=%s npcs=%s lockPlates=%s enemyPlates=%s style=%s mode=%s tracked=%d",
+    "Execute: enabled=%s threshold=%d%% offsetY=%+d players=%s npcs=%s lockPlates=%s enemyPlates=%s style=%s mode=%s tracked=%d",
     tostring(IsEnabled()),
     Threshold(),
     OffsetY(),

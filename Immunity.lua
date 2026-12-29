@@ -102,6 +102,7 @@ local DEFS = {
 }
 
 local BY_ID, BY_NAME, BY_NAME_HARMFUL = {}, {}, {}
+local BY_NAME_EXACT, BY_NAME_EXACT_HARMFUL = {}, {}
 local namesReady = false
 
 local function BuildLookups()
@@ -109,11 +110,16 @@ local function BuildLookups()
   namesReady = true
   for _, def in ipairs(DEFS) do
     local map = def.harmful and BY_NAME_HARMFUL or BY_NAME
+    local exact = def.harmful and BY_NAME_EXACT_HARMFUL or BY_NAME_EXACT
+    exact[def.name] = def
     map[def.name:lower()] = def
     for _, id in ipairs(def.ids) do
       BY_ID[id] = def
       local loc = StripRank(SpellName(id))
-      if loc then map[loc:lower()] = def end
+      if loc then
+        exact[loc] = def
+        map[loc:lower()] = def
+      end
     end
   end
 end
@@ -206,9 +212,19 @@ local moving = false
 local previewIndex = 0
 local isPreview = false
 local isSecretMode = false
-local activeEnd, activeKind = nil, "immune"
+local activeEnd = nil
+local activeDef, activeAuraInstanceID = nil, nil
 local readyTint = false
 local lastShownCount = nil
+local onUpdateActive = false
+local OnUpdateCountdown
+
+local function SetCountdownActive(on)
+  on = on and true or false
+  if on == onUpdateActive then return end
+  onUpdateActive = on
+  holder:SetScript("OnUpdate", on and OnUpdateCountdown or nil)
+end
 
 local function ApplyPosition()
   local s = holder:GetEffectiveScale() / UIParent:GetEffectiveScale()
@@ -256,8 +272,12 @@ end)
 holder:SetScript("OnHide", function(self)
   if moving then self:GetScript("OnDragStop")(self) end
   UpdateMouse()
+  if not unlocked then shiftFrame:UnregisterAllEvents() end
 end)
-holder:SetScript("OnShow", UpdateMouse)
+holder:SetScript("OnShow", function()
+  UpdateMouse()
+  if active then pcall(shiftFrame.RegisterEvent, shiftFrame, "MODIFIER_STATE_CHANGED") end
+end)
 
 local function ApplyKindColor(kind)
   local c = KIND_COLORS[kind] or KIND_COLORS.immune
@@ -270,8 +290,10 @@ local function ClearDisplay()
   isPreview = false
   isSecretMode = false
   activeEnd = nil
+  activeDef, activeAuraInstanceID = nil, nil
   readyTint = false
   lastShownCount = nil
+  SetCountdownActive(false)
   cd:Clear()
   countText:SetText("")
   tagText:SetText("")
@@ -292,8 +314,15 @@ local function MatchEntry(spellID, name, harmful)
       return d
     end
   end
-  local s = StripRank(CleanStr(name))
+  local clean = CleanStr(name)
+  if not clean then return nil end
+  local exact = harmful and BY_NAME_EXACT_HARMFUL or BY_NAME_EXACT
+  local hit = exact[clean]
+  if hit then return hit end
+  local s = clean:find("(", 1, true) and StripRank(clean) or clean
   if s then
+    hit = exact[s]
+    if hit then return hit end
     local map = harmful and BY_NAME_HARMFUL or BY_NAME
     return map[s:lower()]
   end
@@ -344,6 +373,9 @@ local function ScanFilter(filter, harmful)
           bestDur = cDur
           bestEnd = cExp
           bestStart = cExp - cDur
+        elseif not bestSecretDef or def.prio < bestSecretDef.prio then
+          bestSecretDef = def
+          bestSecretAura = { icon = tex, name = name }
         end
       end
     end
@@ -352,8 +384,12 @@ local function ScanFilter(filter, harmful)
 end
 
 local function ShowReadable(def, tex, name, startT, dur, expT)
+  if not isSecretMode and activeDef == def and activeEnd and math.abs(activeEnd - expT) < 0.05 and holder:IsShown() then
+    return
+  end
   isSecretMode = false
-  activeKind = def.kind
+  activeDef = def
+  activeAuraInstanceID = nil
   activeEnd = expT
   readyTint = false
   lastShownCount = nil
@@ -369,23 +405,30 @@ local function ShowReadable(def, tex, name, startT, dur, expT)
     readyTint = true
     ApplyKindColor("ready")
     countText:SetTextColor(KIND_COLORS.ready[1], KIND_COLORS.ready[2], KIND_COLORS.ready[3], 1)
-    countText:SetText(string.format("%.1f", math.max(0, rem)))
+    countText:SetFormattedText("%.1f", math.max(0, rem))
   elseif rem < 3.0 then
     countText:SetTextColor(1, 1, 1, 1)
-    countText:SetText(string.format("%.1f", rem))
+    countText:SetFormattedText("%.1f", rem)
   else
     countText:SetTextColor(1, 1, 1, 1)
-    countText:SetText(string.format("%d", math.ceil(rem)))
+    countText:SetFormattedText("%d", math.ceil(rem))
   end
+  SetCountdownActive(true)
   holder:Show()
 end
 
 local function ShowSecretMatched(def, aura)
+  local instID = aura and Readable(aura.auraInstanceID) and aura.auraInstanceID or nil
+  if isSecretMode and activeDef == def and instID ~= nil and activeAuraInstanceID == instID and holder:IsShown() then
+    return
+  end
   isSecretMode = true
-  activeKind = def.kind
+  activeDef = def
+  activeAuraInstanceID = instID
   activeEnd = nil
   readyTint = false
   lastShownCount = nil
+  SetCountdownActive(false)
   ApplyKindColor(def.kind)
   local tex = (Readable(aura.icon) and aura.icon) or SpellTex(def.ids[1], def.icon)
   if not pcall(icon.SetTexture, icon, tex) then icon:SetTexture(def.icon) end
@@ -405,11 +448,17 @@ local function ShowSecretMatched(def, aura)
 end
 
 local function ShowSecretBigDefensive(aura)
+  local instID = aura and Readable(aura.auraInstanceID) and aura.auraInstanceID or nil
+  if isSecretMode and activeDef == "BIG_DEFENSIVE" and instID ~= nil and activeAuraInstanceID == instID and holder:IsShown() then
+    return
+  end
   isSecretMode = true
-  activeKind = "defensive"
+  activeDef = "BIG_DEFENSIVE"
+  activeAuraInstanceID = instID
   activeEnd = nil
   readyTint = false
   lastShownCount = nil
+  SetCountdownActive(false)
   ApplyKindColor("defensive")
   if not pcall(icon.SetTexture, icon, aura.icon) then icon:SetTexture("Interface\\Icons\\Spell_Holy_DivineIntervention") end
   if not pcall(nameText.SetText, nameText, aura.name) then nameText:SetText("") end
@@ -497,12 +546,25 @@ local function Scan()
   ClearDisplay()
 end
 
-holder:SetScript("OnUpdate", function()
-  if isSecretMode or not activeEnd then return end
+OnUpdateCountdown = function()
+  if isSecretMode or not activeEnd then
+    SetCountdownActive(false)
+    return
+  end
   local rem = activeEnd - GetTime()
   if rem <= 0 then
     ClearDisplay()
-    if active then Scan() end
+    if unlocked then
+      local p = PREVIEWS[1]
+      icon:SetTexture(SpellTex(p.id, p.icon))
+      tagText:SetText(p.tag)
+      nameText:SetText(p.name)
+      countText:SetText("10")
+      ApplyKindColor(p.kind)
+      holder:Show()
+    elseif active then
+      Scan()
+    end
     return
   end
   if rem < 2.0 then
@@ -529,7 +591,7 @@ holder:SetScript("OnUpdate", function()
       countText:SetFormattedText("%d", key)
     end
   end
-end)
+end
 
 ---------------------------------------------------------------------------
 -- Events (registered only while enemyImmune is enabled)
@@ -548,7 +610,9 @@ local function Register(on)
   if not on then return end
   pcall(events.RegisterUnitEvent, events, "UNIT_AURA", "target")
   pcall(events.RegisterEvent, events, "PLAYER_TARGET_CHANGED")
-  pcall(shiftFrame.RegisterEvent, shiftFrame, "MODIFIER_STATE_CHANGED")
+  if unlocked or holder:IsShown() then
+    pcall(shiftFrame.RegisterEvent, shiftFrame, "MODIFIER_STATE_CHANGED")
+  end
 end
 
 ---------------------------------------------------------------------------
@@ -628,7 +692,7 @@ function IM:Debug()
   end
   local bigDef = "none"
   if hostile and C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
-    for _, filter in ipairs({ "HELPFUL|BIG_DEFENSIVE", "BIG_DEFENSIVE" }) do
+    for _, filter in ipairs(BIG_DEF_FILTERS) do
       local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "target", 1, filter)
       if ok and aura ~= nil then
         bigDef = filter .. ":" .. (issecret(aura) and "<secret>" or (CleanStr(aura.name) or "present"))

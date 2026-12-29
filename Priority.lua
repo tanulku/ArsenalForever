@@ -109,11 +109,14 @@ local function Facts(id)
   if f == nil then
     local info = C_Spell.GetSpellInfo(id)
     local name = info and Clean(info.name)
+    local harm = Clean(C_Spell.IsSpellHarmful(id))
+    local help = Clean(C_Spell.IsSpellHelpful(id))
+    local mx = info and Clean(info.maxRange)
     f = info and {
       name = name,
-      harmful = C_Spell.IsSpellHarmful(id),
-      helpful = C_Spell.IsSpellHelpful(id),
-      maxRange = info.maxRange or 0,
+      harmful = harm and true or false,
+      helpful = help and true or false,
+      maxRange = type(mx) == "number" and mx or 0,
       pbaoe = PbaoeRange(name),
     } or false
     facts[id] = f
@@ -148,13 +151,14 @@ end
 
 function P:Set(i, spellID)
   local info = spellID and C_Spell.GetSpellInfo(spellID)
-  if not info then return end
+  local name = info and Clean(info.name)
+  if not name then return end
   local slots = Slots()
   -- A spell sits in one slot only: dropping it again moves it.
   for j = 1, self.MAX do
-    if slots[j] and slots[j].name == info.name then slots[j] = nil end
+    if slots[j] and slots[j].name == name then slots[j] = nil end
   end
-  slots[i] = { name = info.name, id = spellID }
+  slots[i] = { name = name, id = spellID }
 end
 
 function P:Clear(i)
