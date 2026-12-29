@@ -141,6 +141,9 @@ local function ScanTracking()
     end
   end
 
+  if herbIdx and mineIdx then
+    timerUnsupported = false
+  end
   hasHerb = (herbIdx ~= nil) or KnowsSpell(HERB_SPELL)
   hasMine = (mineIdx ~= nil) or KnowsSpell(MINE_SPELL)
   return herbActive, mineActive, otherSpellActive
@@ -199,7 +202,7 @@ local function Step()
     lastTryAt = GetTime()
     pcall(C_Minimap.SetTracking, target, true)
     tryingSwap = false
-  else
+  elseif hasHerb and hasMine then
     timerUnsupported = true
     StopTicker()
     if not warnedUnsupported then
@@ -228,11 +231,25 @@ local function StartTickerIfNeeded()
 end
 
 local events = CreateFrame("Frame")
+local function SyncTrackEvents()
+  events:UnregisterAllEvents()
+  if not (ns.db and ns.db.trackSwap) then return end
+  if blockedByClient then return end
+  pcall(events.RegisterEvent, events, "SPELLS_CHANGED")
+  pcall(events.RegisterEvent, events, "SKILL_LINES_CHANGED")
+  if hasHerb and hasMine then
+    pcall(events.RegisterEvent, events, "MINIMAP_UPDATE_TRACKING")
+    pcall(events.RegisterEvent, events, "ADDON_ACTION_BLOCKED")
+    pcall(events.RegisterEvent, events, "PLAYER_ENTERING_WORLD")
+  end
+end
+
 events:SetScript("OnEvent", function(_, event, arg1)
   if event == "ADDON_ACTION_BLOCKED" then
     if (tryingSwap or (GetTime() - lastTryAt < 0.15)) and Readable(arg1) and arg1 == ADDON then
       blockedByClient = true
       StopTicker()
+      SyncTrackEvents()
       if not warnedBlocked then
         warnedBlocked = true
         ns.Print("WoW Forever requires a keypress for tracking swaps here; automatic timer paused. You can bind a macro with /click ArsenalForeverTrackBtn instead.")
@@ -240,8 +257,15 @@ events:SetScript("OnEvent", function(_, event, arg1)
     end
     return
   end
+  if event == "MINIMAP_UPDATE_TRACKING" and GetTime() - lastTryAt < 0.2 then
+    return
+  end
+  local prevBoth = hasHerb and hasMine
   ScanTracking()
   RefreshSecureButton()
+  if (hasHerb and hasMine) ~= prevBoth then
+    SyncTrackEvents()
+  end
   if event ~= "MINIMAP_UPDATE_TRACKING" then
     StartTickerIfNeeded()
   end
@@ -249,14 +273,10 @@ end)
 
 function T:ApplySettings()
   StopTicker()
-  events:UnregisterAllEvents()
   ScanTracking()
   RefreshSecureButton()
+  SyncTrackEvents()
   if not (ns.db and ns.db.trackSwap) then return end
-  for _, ev in ipairs({ "SPELLS_CHANGED", "SKILL_LINES_CHANGED", "MINIMAP_UPDATE_TRACKING",
-    "ADDON_ACTION_BLOCKED", "PLAYER_ENTERING_WORLD" }) do
-    pcall(events.RegisterEvent, events, ev)
-  end
   StartTickerIfNeeded()
 end
 

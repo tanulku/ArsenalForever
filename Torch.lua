@@ -133,22 +133,35 @@ local function ScanBags()
   local prevIcon = torchIcon
 
   local found, fBag, fSlot, fID, fLink = false, nil, nil, nil, nil
-  for bag = 0, MaxBagIndex() do
-    local slots = NumSlots(bag)
-    for slot = 1, slots do
-      local id = SlotItemID(bag, slot)
-      if id == TORCH_ITEM_ID then
-        found, fBag, fSlot, fID, fLink = true, bag, slot, id, SlotItemLink(bag, slot)
-        break
-      elseif id then
-        local link = SlotItemLink(bag, slot)
-        if LinkMatchesTorch(link) then
-          found, fBag, fSlot, fID, fLink = true, bag, slot, id, link
-          break
-        end
+  if torchBag ~= nil and torchSlot ~= nil then
+    local id = SlotItemID(torchBag, torchSlot)
+    if id == TORCH_ITEM_ID then
+      found, fBag, fSlot, fID, fLink = true, torchBag, torchSlot, id, SlotItemLink(torchBag, torchSlot)
+    elseif id then
+      local link = SlotItemLink(torchBag, torchSlot)
+      if LinkMatchesTorch(link) then
+        found, fBag, fSlot, fID, fLink = true, torchBag, torchSlot, id, link
       end
     end
-    if found then break end
+  end
+  if not found then
+    for bag = 0, MaxBagIndex() do
+      local slots = NumSlots(bag)
+      for slot = 1, slots do
+        local id = SlotItemID(bag, slot)
+        if id == TORCH_ITEM_ID then
+          found, fBag, fSlot, fID, fLink = true, bag, slot, id, SlotItemLink(bag, slot)
+          break
+        elseif id then
+          local link = SlotItemLink(bag, slot)
+          if LinkMatchesTorch(link) then
+            found, fBag, fSlot, fID, fLink = true, bag, slot, id, link
+            break
+          end
+        end
+      end
+      if found then break end
+    end
   end
 
   scanned = true
@@ -346,8 +359,20 @@ end
 local combatGate = CreateFrame("Frame", "ArsenalForeverTorchGate", UIParent, "SecureHandlerStateTemplate")
 combatGate:SetAllPoints()
 combatGate:EnableMouse(false)
-if RegisterStateDriver then
-  pcall(RegisterStateDriver, combatGate, "visibility", "[combat] hide; show")
+local stateDriverOn = false
+local function EnsureStateDriver(want)
+  if InCombatLockdown() then return end
+  want = want and true or false
+  if want == stateDriverOn then return end
+  stateDriverOn = want
+  if want then
+    if RegisterStateDriver then
+      pcall(RegisterStateDriver, combatGate, "visibility", "[combat] hide; show")
+    end
+  elseif UnregisterStateDriver then
+    pcall(UnregisterStateDriver, combatGate, "visibility")
+    combatGate:Show()
+  end
 end
 
 local holder = CreateFrame("Frame", "ArsenalForeverTorchHolder", combatGate)
@@ -432,9 +457,9 @@ end
 local function ApplyHolderLayer()
   if InCombatLockdown() then return end
   if previewActive then
-    -- Float above the DIALOG-strata Options window while previewing so the
-    -- default centered position stays visible to Shift+Drag, while remaining
-    -- below FULLSCREEN frames like the maximized World Map.
+    -- Float above the Options window while previewing so the default centered
+    -- position stays visible to Shift+Drag, while remaining below FULLSCREEN
+    -- frames like the maximized World Map.
     local level = 100
     local opts = _G.ArsenalForeverOptions
     if opts and opts.GetFrameLevel then
@@ -657,6 +682,7 @@ end)
 SyncEvents = function()
   local enabled = (ns.db and ns.db.torchHelper) and true or false
   local wantFull = enabled and hasTorch
+  EnsureStateDriver(wantFull or previewActive)
   local wantBagOnly = (not wantFull) and (enabled or optionsOpen)
   local wantRegen = (not wantFull) and (bindingsDirty or previewPendingSync)
   local state = (wantFull and "F" or "0") .. (wantBagOnly and "B" or "0") .. (wantRegen and "R" or "0")
@@ -708,6 +734,7 @@ function T:Preview()
   end
   if not scanned then ScanBags() end
   previewActive = true
+  EnsureStateDriver(true)
   previewPendingSync = false
   previewToken = previewToken + 1
   local tok = previewToken
@@ -836,11 +863,3 @@ function T:Debug()
     tostring(NormalizeKey(ns.db and ns.db.torchKey))
   ))
 end
-
-local loginFrame = CreateFrame("Frame")
-loginFrame:RegisterEvent("PLAYER_LOGIN")
-loginFrame:SetScript("OnEvent", function(self)
-  self:UnregisterEvent("PLAYER_LOGIN")
-  ScanBags()
-  T:ApplySettings()
-end)

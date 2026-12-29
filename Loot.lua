@@ -20,10 +20,11 @@ local f = CreateFrame("Frame")
 f:SetScript("OnEvent", function()
   if not (ns.db and ns.db.fastLoot) or IsModifiedClick("AUTOLOOTTOGGLE") then return end
   local n = GetNumLootItems()
-  if not n or n <= 0 then return end
+  if not n or issecret(n) or n <= 0 then return end
   -- LOOT_READY can fire twice for one corpse.
   local now, source = GetTime(), Source()
   if source ~= nil and source == lastSource and now - lastAt < 0.3 then return end
+  if source == nil and lastSource == nil and now - lastAt < 0.3 then return end
   lastAt, lastSource = now, source
   for i = n, 1, -1 do LootSlot(i) end
 end)

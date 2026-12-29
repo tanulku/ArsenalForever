@@ -50,6 +50,10 @@ local HOVER_STYLES = {
 }
 -- Chests have no cursor of their own: known by a word in their name.
 local CHEST_WORDS = { "chest", "box", "crate", "strongbox", "coffer", "footlocker", "cache", "trunk", "lockbox" }
+local CHEST_PATTERNS = {}
+for i, word in ipairs(CHEST_WORDS) do
+  CHEST_PATTERNS[i] = "%f[%a]" .. word .. "%f[%A]"
+end
 local GLOW = "Interface\\AddOns\\ArsenalForever\\Media\\glow"
 local STAR = "Interface\\Cooldown\\star4"
 local SIZE = 110
@@ -143,8 +147,8 @@ function W.Kind(name, cursor, objective)
   if cursor:find("mine", 1, true) then return "ore", blocked end
   if cursor:find("quest", 1, true) then return "quest", blocked end
   local lower = type(name) == "string" and name:lower() or ""
-  for _, word in ipairs(CHEST_WORDS) do
-    if lower:find("%f[%a]" .. word .. "%f[%A]") then return "chest", blocked end
+  for _, pat in ipairs(CHEST_PATTERNS) do
+    if lower:find(pat) then return "chest", blocked end
   end
   return nil
 end
@@ -301,12 +305,13 @@ end
 local function SameWord(a, b)
   if a == b then return true end
   if #a > #b then a, b = b, a end
-  if b == a .. "s" or b == a .. "es" then return true end
-  if b == a:sub(1, -2) .. "ies" and a:sub(-1) == "y" then return true end
-  if b == a:sub(1, -2) .. "ves" and a:sub(-1) == "f" or b == a:sub(1, -3) .. "ves" and a:sub(-2) == "fe" then
-    return true
-  end
-  return #a >= 5 and b:sub(1, #a) == a
+  local la, lb = #a, #b
+  if lb == la + 1 and b == a .. "s" then return true end
+  if lb == la + 2 and b == a .. "es" then return true end
+  if lb == la + 2 and la >= 2 and a:sub(-1) == "y" and b == a:sub(1, -2) .. "ies" then return true end
+  if lb == la + 2 and la >= 2 and a:sub(-1) == "f" and b == a:sub(1, -2) .. "ves" then return true end
+  if lb == la + 1 and la >= 3 and a:sub(-2) == "fe" and b == a:sub(1, -3) .. "ves" then return true end
+  return la >= 5 and b:sub(1, la) == a
 end
 
 local function HasWord(word, theirs)
@@ -545,7 +550,7 @@ end
 -- why: for the /af worlddebug trace, what made the light go off (a format, with its values).
 -- While fading, the crystal stays on screen until the fade is over.
 function Release(why, ...)
-  if plate or holdUntil then Trace("light off: " .. (why or "?"), ...) end
+  if trace and (plate or holdUntil) then Trace("light off: " .. (why or "?"), ...) end
   plate, kind, blocked, inRange, seen = nil, nil, nil, nil, nil
   holdUntil, litGUID, heldGUID, heldPlate, lootedGUID = nil, nil, nil, nil, nil
   holdFacing, holdZoom, holdMouseX, holdMouseY = nil, nil, nil, nil
@@ -641,7 +646,7 @@ local function Hold(why, ...)
   if litGUID and litGUID == lootedGUID then return Fade("object was looted") end
   if Moving() then return Release(why .. ", while you move", ...) end
   if IsMouselooking and IsMouselooking() then return Release(why .. ", camera turning", ...) end
-  Trace("held: " .. why, ...)
+  if trace then Trace("held: " .. why, ...) end
   heldPlate, plate, inRange, seen = plate, nil, nil, nil
   heldGUID, holdUntil = litGUID, GetTime() + HOLD
   CaptureView()
@@ -696,7 +701,7 @@ local function Paint()
   end
   if crystal.file ~= file then
     crystal.file = file
-    Trace("crystal: %s", name)
+  if trace then Trace("crystal: %s", name) end
     pcall(crystal.actor.SetModelByFileID, crystal.actor, file)
   end
 end
@@ -720,7 +725,7 @@ end
 local function Look(near)
   local lit = near and not blocked
   local alpha = lit and 1 or 0.35
-  Trace("%s%s", near and "in reach" or "out of reach", blocked and ", can't use it yet" or "")
+  if trace then Trace("%s%s", near and "in reach" or "out of reach", blocked and ", can't use it yet" or "") end
   JewelAlpha(alpha)
 end
 
@@ -730,7 +735,7 @@ function W:CheckRange()
   polls = polls + 1
   if now ~= lastRaw then
     lastRaw = now
-    Trace("game says: %s", now and "in reach" or "not in reach")
+  if trace then Trace("game says: %s", now and "in reach" or "not in reach") end
   end
   if now == inRange then
     seen = nil
@@ -788,8 +793,11 @@ local function Attach(newPlate, newKind, newBlocked)
     if ping and who then
       if pinged[who] or back then ping = false else pinged[who] = now end
     end
-    Trace("light on %s (%s%s)%s", tostring(UnitName(UNIT)), newKind, newBlocked and ", skill too low" or "",
-      back and ": back" or ping and ": sound" or ns.db.worldSound and ": (pinged a moment ago)" or ": (sound is off)")
+    if trace then
+      local rawName = UnitName(UNIT)
+      Trace("light on %s (%s%s)%s", issecret(rawName) and "<secret>" or tostring(rawName), newKind, newBlocked and ", skill too low" or "",
+        back and ": back" or ping and ": sound" or ns.db.worldSound and ": (pinged a moment ago)" or ": (sound is off)")
+    end
     if ping then W:Ping() end
   end
   kind, blocked = newKind, newBlocked
@@ -900,7 +908,9 @@ end
 -- Tuber), so the name alone can't tell: the cursor must also be on the crystal's spot on screen.
 local OVER_LIT = 80   -- px (UI scale); how close to the lit object the cursor counts as on it
 local function OverLit(name)
-  if not (glow and glow:IsShown() and name and UnitName(UNIT) == name) then return false end
+  if not (glow and glow:IsShown() and name and not issecret(name)) then return false end
+  local curName = UnitName(UNIT)
+  if issecret(curName) or curName ~= name then return false end
   local ok, x, y = pcall(glow.GetCenter, glow)
   if not ok or issecret(x) or issecret(y) or not x or not y then return false end
   local ui = UIParent:GetEffectiveScale()
@@ -947,7 +957,8 @@ local function BuildHover()
     if hoverCheck >= 0.25 then
       hoverCheck = 0
       local lines = WorldCursorLines()
-      if not lines or lines[1].leftText ~= hoverName or OverLit(hoverName) then HideHover() end
+      local line1 = lines and lines[1] and lines[1].leftText
+      if not line1 or issecret(line1) or line1 ~= hoverName or OverLit(hoverName) then HideHover() end
     end
   end)
 end
@@ -963,7 +974,8 @@ end
 function W:Hover()
   if not (ns.db and ns.db.world) or InCombatLockdown() then return HideHover() end
   local lines = WorldCursorLines()
-  if lines and hoverName and lines[1].leftText == hoverName and hover:IsShown() then return end
+  local line1 = lines and lines[1] and lines[1].leftText
+  if line1 and not issecret(line1) and hoverName and line1 == hoverName and hover and hover:IsShown() then return end
   local hoverKind, hoverBlocked, name = W.HoverKind(lines)
   -- Nothing useful, or the mouse is on the object the crystal is already on.
   if not hoverKind or OverLit(name) then return HideHover() end

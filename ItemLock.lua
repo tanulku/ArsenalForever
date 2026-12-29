@@ -97,12 +97,14 @@ end
 -- The newest buyback entry is the last one; when it changes to a locked item, buy it back.
 function L:CheckBuyback()
   local n, link = LastBuyback()
+  if not n or issecret(n) or issecret(link) then return end
   if link == lastBuyback then return end
   lastBuyback = link
   if n > 0 and self:IsLocked(LinkID(link)) then
     BuyBackItem(n)
-    lastBuyback = n > 1 and GetBuybackItemLink(n - 1) or nil
-    ns.Print(link .. " is locked: bought it back.")
+    local prev = n > 1 and GetBuybackItemLink(n - 1) or nil
+    lastBuyback = (prev ~= nil and not issecret(prev)) and prev or nil
+    ns.Print((type(link) == "string" and link or "item") .. " is locked: bought it back.")
   end
 end
 
@@ -113,11 +115,12 @@ local cancelledAt
 
 function L:CheckDelete()
   local kind, id, link = GetCursorInfo()
-  if kind ~= "item" or not self:IsLocked(id) then return false end
+  if issecret(kind) or issecret(id) or kind ~= "item" or not self:IsLocked(id) then return false end
   ClearCursor()
   cancelledAt = GetTime()
   for _, which in ipairs(DELETE_POPUPS) do StaticPopup_Hide(which) end
-  ns.Print((link or "that item") .. " is locked: it can't be destroyed.")
+  local label = (link ~= nil and not issecret(link) and type(link) == "string") and link or "that item"
+  ns.Print(label .. " is locked: it can't be destroyed.")
   return true
 end
 
@@ -131,7 +134,7 @@ end
 -- Bag slots: Alt+Right-click toggles, a padlock marks locked items.
 ---------------------------------------------------------------------------
 -- Every bag button seen: true for the game's own bags, false for a bag addon's.
-local marked = {}
+local marked = setmetatable({}, { __mode = "k" })
 -- With GLOBAL_MOUSE_DOWN one handler sees Alt+Right-clicks in any bag addon; without it, only the
 -- game's own bag buttons are hooked.
 local hooksInstalled = false
@@ -143,11 +146,11 @@ local hasAddonBag = false
 local lastEventState = nil
 local globalClicks = false
 local hookedToggleFns = {}
-local hookedAddonContainers = {}
+local hookedAddonContainers = setmetatable({}, { __mode = "k" })
 local confirmedBagParents = setmetatable({}, { __mode = "k" })
 local seenBagOwners = setmetatable({}, { __mode = "k" })
 local blizzardFrameSet = {}
-local hookedBagFrames = {}
+local hookedBagFrames = setmetatable({}, { __mode = "k" })
 local bagFrames = {}
 local anyShown = false
 local Mark
@@ -207,11 +210,11 @@ local function HookBagFrame(bf)
   if not bf or hookedBagFrames[bf] then return end
   hookedBagFrames[bf] = true
   bf:HookScript("OnShow", function()
-    L:Refresh()
+    if On() then L:Refresh() end
   end)
   if bf.UpdateItems then
     hooksecurefunc(bf, "UpdateItems", function()
-      if SafeVisible(bf) then L:Refresh() end
+      if On() and SafeVisible(bf) then L:Refresh() end
     end)
   end
 end
@@ -536,7 +539,7 @@ local function RunRefresh()
     if anyShown then
       anyShown = false
       for b in pairs(marked) do
-        if b.rangeForeverLock then b.rangeForeverLock:Hide() end
+        if not IsForbidden(b) and b.rangeForeverLock then b.rangeForeverLock:Hide() end
       end
     end
     return
@@ -797,7 +800,7 @@ SyncEvents = function()
     if anyShown then
       anyShown = false
       for b in pairs(marked) do
-        if b.rangeForeverLock then b.rangeForeverLock:Hide() end
+        if not IsForbidden(b) and b.rangeForeverLock then b.rangeForeverLock:Hide() end
       end
     end
     return
@@ -845,7 +848,7 @@ f:SetScript("OnEvent", function(_, event, arg)
   else
     if InCombatLockdown() and not AnyBlizzardBagShown() and not AnyMarkedAddonVisible() then return end
     L:Refresh()
-    if event == "BAG_UPDATE_DELAYED" and not InCombatLockdown() and Active() and not AnyBlizzardBagShown() then
+    if event == "BAG_UPDATE_DELAYED" and not InCombatLockdown() and Active() and hasAddonBag and AnyMarkedAddonVisible() then
       ScanSoon(false)
     end
   end
@@ -857,16 +860,18 @@ loginFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 loginFrame:SetScript("OnEvent", function(self, event)
   self:UnregisterEvent(event)
   if event == "PLAYER_LOGIN" then
-    InstallHooks()
+    if On() then InstallHooks() end
     SyncEvents()
     L:Refresh()
   elseif event == "PLAYER_ENTERING_WORLD" then
-    InstallHooks()
-    HookToggleGlobals()
+    if On() then
+      InstallHooks()
+      HookToggleGlobals()
+      if C_Timer and C_Timer.After then
+        C_Timer.After(2, HookToggleGlobals)
+      end
+    end
     SyncEvents()
     L:Refresh()
-    if C_Timer and C_Timer.After then
-      C_Timer.After(2, HookToggleGlobals)
-    end
   end
 end)

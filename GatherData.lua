@@ -72,20 +72,27 @@ local function LookupSpellName(spellID)
   return nil
 end
 
+local spellTypeCache = {}
+
 function GD:ClassifyGatherSpell(spellID)
   local id = CleanNum(spellID)
   if not id or id <= 0 then return nil end
   if MINING_SPELLS[id] then return "mining" end
   if HERB_SPELLS[id] then return "herb" end
+  local cached = spellTypeCache[id]
+  if cached ~= nil then return cached or nil end
   local nm = LookupSpellName(id)
   if nm then
     local low = Normalize(nm)
     if low == "mining" or low == "mine" then
+      spellTypeCache[id] = "mining"
       return "mining"
     elseif low == "herb gathering" or low == "herbalism" or low == "gather herb" or low == "gathering" then
+      spellTypeCache[id] = "herb"
       return "herb"
     end
   end
+  spellTypeCache[id] = false
   return nil
 end
 
@@ -480,20 +487,22 @@ function GD:GetNodesForRender(mapKey, db, skills)
         end
       end
 
-      -- Always include uncatalogued custom WoW Forever nodes so nothing is hidden.
+      -- Include uncatalogued custom WoW Forever nodes unless explicitly hidden.
       for _, rec in ipairs(sub.custom) do
-        scanned = scanned + 1
-        local tier, r, g, bCol, label = self:NodeDifficulty(rec.meta, pSkill)
-        out[#out + 1] = {
-          idx = rec.idx,
-          entry = rec.entry,
-          meta = rec.meta,
-          tier = tier,
-          r = r,
-          g = g,
-          b = bCol,
-          label = label,
-        }
+        if not IsNodeHidden(cfg, rec.entry.name) then
+          scanned = scanned + 1
+          local tier, r, g, bCol, label = self:NodeDifficulty(rec.meta, pSkill)
+          out[#out + 1] = {
+            idx = rec.idx,
+            entry = rec.entry,
+            meta = rec.meta,
+            tier = tier,
+            r = r,
+            g = g,
+            b = bCol,
+            label = label,
+          }
+        end
       end
     end
   end
