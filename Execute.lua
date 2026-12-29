@@ -21,16 +21,14 @@ end
 ---------------------------------------------------------------------------
 local BASE_Y = -6 -- calibrated so Height = 0 sits at the exact spot that used to be -6
 
-local DEFAULT_STYLE = "redskull"
+local DEFAULT_STYLE = "skull"
 local STYLES = {
-  redskull = {
-    label = "Red Skull",
-    texture = "Interface\\TargetingFrame\\UI-RaidTargetingIcons",
-    raidIndex = 8, -- Raid Skull
-    texCoord = { 0.75, 1.0, 0.5, 1.0 },
-    iconColor = { 1.0, 0.22, 0.16, 1.0 },
-    iconSize = 36,
-    glowSize = 66,
+  skull = {
+    label = "Execute Skull",
+    texture = "Interface\\AddOns\\ArsenalForever\\Media\\skull",
+    texCoord = { 0, 1, 0, 1 },
+    iconSize = 40,
+    glowSize = 68,
     glowColor = { 1.0, 0.14, 0.08, 0.95 },
   },
   cross = {
@@ -113,17 +111,24 @@ local function PlateFor(unit)
 end
 
 local function ApplyStyleToVisual(holder, style)
+  holder:SetSize(style.iconSize, style.iconSize)
   holder.glow:SetSize(style.glowSize, style.glowSize)
   holder.glow:SetVertexColor(unpack(style.glowColor))
 
   holder.icon:SetSize(style.iconSize, style.iconSize)
-  holder.icon:SetTexture(style.texture)
+  if not pcall(holder.icon.SetTexture, holder.icon, style.texture, "CLAMP", "CLAMP", "TRILINEAR") then
+    holder.icon:SetTexture(style.texture)
+  end
   local applied = false
   if style.raidIndex and SetRaidTargetIconTexture then
     applied = pcall(SetRaidTargetIconTexture, holder.icon, style.raidIndex)
   end
-  if not applied and style.texCoord then
-    holder.icon:SetTexCoord(unpack(style.texCoord))
+  if not applied then
+    if style.texCoord then
+      holder.icon:SetTexCoord(unpack(style.texCoord))
+    else
+      holder.icon:SetTexCoord(0, 1, 0, 1)
+    end
   end
   local ic = style.iconColor
   if ic then
@@ -157,6 +162,7 @@ local function BuildMarkerVisual(parent, style)
 
   local icon = parent:CreateTexture(nil, "OVERLAY")
   icon:SetPoint("CENTER", parent, "CENTER", 0, 0)
+  if icon.SetSnapToPixelGrid then icon:SetSnapToPixelGrid(false) end
 
   parent.glow = glow
   parent.glowAnim = ag

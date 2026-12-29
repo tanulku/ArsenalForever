@@ -927,11 +927,11 @@ local function Build()
 
   h = Heading(combatPage, "Low-Health Execute Marker", 374, -346, 326)
   local execPlayers = Track(Check(combatPage, "Players", "execPlayers",
-    "Show the pulsing Red Skull above low-health enemy players. Uncheck both Players and NPCs to turn off (0% CPU)."))
+    "Show the pulsing execute skull above low-health enemy players. Uncheck both Players and NPCs to turn off (0% CPU)."))
   execPlayers:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
 
   local execNPCs = Track(Check(combatPage, "NPCs", "execNPCs",
-    "Show the pulsing Red Skull above low-health hostile NPCs and mobs. Uncheck both Players and NPCs to turn off (0% CPU)."))
+    "Show the pulsing execute skull above low-health hostile NPCs and mobs. Uncheck both Players and NPCs to turn off (0% CPU)."))
   execNPCs:SetPoint("LEFT", execPlayers, "LEFT", 96, 0)
 
   local execPct = CreateFrame("Frame", nil, combatPage)
@@ -965,7 +965,7 @@ local function Build()
   end
   execMinus:SetScript("OnClick", function() BumpExecPct(-5) end)
   execPlus:SetScript("OnClick", function() BumpExecPct(5) end)
-  AttachTooltip(execPct, "Enemy health percentage where the Red Skull appears (5%–50%, in 5% steps). Rebuilds the secret-safe curve immediately.")
+  AttachTooltip(execPct, "Enemy health percentage where the execute skull appears (5%–50%, in 5% steps). Rebuilds the secret-safe curve immediately.")
   Track(execPct)
 
   local execHeight = CreateFrame("Frame", nil, combatPage)
@@ -999,7 +999,7 @@ local function Build()
   end
   execHMinus:SetScript("OnClick", function() BumpExecHeight(-2) end)
   execHPlus:SetScript("OnClick", function() BumpExecHeight(2) end)
-  AttachTooltip(execHeight, "Moves the Red Skull up (+) or down (-) above enemy nameplates (-60 to +100 px, in 2 px steps). Updates live during Test.")
+  AttachTooltip(execHeight, "Moves the execute skull up (+) or down (-) above enemy nameplates (-60 to +100 px, in 2 px steps). Updates live during Test.")
   Track(execHeight)
 
   execPlayers:HookScript("OnClick", function()
@@ -1015,7 +1015,7 @@ local function Build()
     if ns.Execute then ns.Execute:Test() end
   end)
   testExec:SetPoint("LEFT", execPlayers, "LEFT", 252, 0)
-  AttachTooltip(testExec, "Preview the Red Skull execute marker on your target's nameplate (or centered on screen) for 5 seconds.")
+  AttachTooltip(testExec, "Preview the execute skull marker on your target's nameplate (or centered on screen) for 5 seconds.")
 
   local execLock = Track(Check(combatPage, "Lock enemy nameplates on", "execLockNameplates",
     "Forces enemy nameplates ON and blocks your V / Ctrl+V toggle shortcuts so you can't turn them off by accident. Uncheck anytime to restore normal shortcuts (changes made in combat apply right after combat)."))
