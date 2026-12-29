@@ -461,6 +461,87 @@ local function NewCounter()
   return f
 end
 
+local tickTimer
+local animActive = false
+local lastTickAt = 0
+
+local function NeedsDraw()
+  return (noData and shownText ~= "?")
+    or (not noData and goal and (shown ~= goal or shownWhole == nil or plus ~= shownPlus))
+end
+
+local function AnimOnUpdate(self, elapsed)
+  if NeedsDraw() then
+    Draw(elapsed)
+  end
+  if not NeedsDraw() then
+    animActive = false
+    self:SetScript("OnUpdate", nil)
+  end
+end
+
+local function SyncAnim()
+  if not frame then return end
+  if NeedsDraw() then
+    if not animActive then
+      animActive = true
+      frame:SetScript("OnUpdate", AnimOnUpdate)
+    end
+  elseif animActive then
+    animActive = false
+    frame:SetScript("OnUpdate", nil)
+  end
+end
+
+local function OnTick()
+  local now = GetTime()
+  local dt = lastTickAt > 0 and math.max(0, now - lastTickAt) or TICK
+  lastTickAt = now
+  Tick(dt)
+  if noData or not goal or shown == nil then
+    Draw(1)
+  end
+  SyncAnim()
+end
+
+local function FallbackOnUpdate(_, elapsed)
+  acc = acc + elapsed
+  if acc >= TICK then
+    Tick(acc)
+    acc = 0
+  end
+  if NeedsDraw() then
+    Draw(elapsed)
+  end
+end
+
+local function StartTickLoop()
+  lastTickAt = GetTime()
+  acc = 0
+  if ns.Range and ns.Range.SetActive then ns.Range:SetActive(true) end
+  if tickTimer then
+    tickTimer:Cancel()
+    tickTimer = nil
+  end
+  if C_Timer and C_Timer.NewTicker then
+    tickTimer = C_Timer.NewTicker(TICK, OnTick)
+    SyncAnim()
+  else
+    animActive = false
+    frame:SetScript("OnUpdate", FallbackOnUpdate)
+  end
+end
+
+local function StopTickLoop()
+  if tickTimer then
+    tickTimer:Cancel()
+    tickTimer = nil
+  end
+  animActive = false
+  if frame then frame:SetScript("OnUpdate", nil) end
+  if ns.Range and ns.Range.SetActive then ns.Range:SetActive(false) end
+end
+
 local function Build()
   frame = CreateFrame("Frame", "ArsenalForeverDisplay", UIParent)
   frame:SetSize(1, 1)
@@ -472,16 +553,8 @@ local function Build()
   onPlate = NewCounter()
   onPlate:Hide()
 
-  frame:SetScript("OnUpdate", function(_, elapsed)
-    acc = acc + elapsed
-    if acc >= TICK then
-      Tick(acc)
-      acc = 0
-    end
-    if (noData and shownText ~= "?") or (not noData and goal and (shown ~= goal or shownWhole == nil or plus ~= shownPlus)) then
-      Draw(elapsed)
-    end
-  end)
+  frame:SetScript("OnShow", StartTickLoop)
+  frame:SetScript("OnHide", StopTickLoop)
   frame:Hide()
 end
 
@@ -543,8 +616,12 @@ function D:Refresh()
   Pin()
   frame:SetShown(show)
   if show then
+    lastTickAt = GetTime()
     Tick(0)
     Draw(1)
+    SyncAnim()
+  else
+    StopTickLoop()
   end
 end
 

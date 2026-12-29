@@ -32,6 +32,16 @@ local observed = {}
 local lastPrune = 0
 local lastDeathAt = 0
 local trackable = true
+local UNIT_TARGET = {}
+
+local function UnitTargetToken(unit)
+  local t = UNIT_TARGET[unit]
+  if not t then
+    t = unit .. "target"
+    UNIT_TARGET[unit] = t
+  end
+  return t
+end
 
 local function RefreshZone()
   trackable = ns.ZoneRules:IsTrackable()
@@ -57,7 +67,7 @@ function DA:Observe(unit, isMyTarget)
   local existing = guid and observed[guid]
   if existing and now - existing.seenAt < 10 then
     existing.seenAt = now
-    if ns.Safe(UnitIsUnit(unit .. "target", "player")) then existing.targetingMeAt = now end
+    if ns.Safe(UnitIsUnit(UnitTargetToken(unit), "player")) then existing.targetingMeAt = now end
     if isMyTarget then existing.myTargetAt = now end
     Prune(now)
     return
@@ -73,7 +83,7 @@ function DA:Observe(unit, isMyTarget)
   end
   e.info = info
   e.seenAt = now
-  if ns.Safe(UnitIsUnit(unit .. "target", "player")) then e.targetingMeAt = now end
+  if ns.Safe(UnitIsUnit(UnitTargetToken(unit), "player")) then e.targetingMeAt = now end
   if isMyTarget then e.myTargetAt = now end
   Prune(now)
 end
@@ -92,8 +102,12 @@ local function ScanVisible()
   end
 end
 
-local function ByRecent(field)
-  return function(a, b) return (a[field] or 0) > (b[field] or 0) end
+local function SortByTargetingMe(a, b)
+  return (a.targetingMeAt or 0) > (b.targetingMeAt or 0)
+end
+
+local function SortByMyTarget(a, b)
+  return (a.myTargetAt or 0) > (b.myTargetAt or 0)
 end
 
 -- Returns killerInfo|nil, confidence, evidence (list of strings), candidates (list of info)
@@ -109,8 +123,8 @@ function DA:GetLikelyKiller()
       fighting[#fighting + 1] = e
     end
   end
-  table.sort(targeting, ByRecent("targetingMeAt"))
-  table.sort(fighting, ByRecent("myTargetAt"))
+  table.sort(targeting, SortByTargetingMe)
+  table.sort(fighting, SortByMyTarget)
 
   for _, e in ipairs(targeting) do
     evidence[#evidence + 1] = string.format("%s targeting you %.1fs before death", ns.DisplayName(e.info), now - e.targetingMeAt)

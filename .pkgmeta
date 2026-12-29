@@ -6,3 +6,4 @@ manual-changelog:
 
 ignore:
   - .github
+  - .luacheckrc

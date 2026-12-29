@@ -1,3 +1,16 @@
+# Arsenal Forever — 1.4.4 (2026-12-29)
+
+### Fixed
+- **Item Lock, Gather Data & Multi-Floor Caves (`ItemLock.lua`, `GatherData.lua`, `WorldMap.lua`):** Fixed forward-local `pending` reading `_G.pending` in `ItemLock.lua` so bag-button update coalescing engages; read live `EntryX`/`EntryY` coordinates in `GatherData.lua` `PushRenderItem` so deduplicated nodes move immediately without invalidating the skill index; and fixed multi-floor cave auto-switching when walking outside the active floor's bounds (preserving manual floor clicks inside overlapping bounds).
+- **Secret-Value & Combat-Lockdown Safety (`MountSwap.lua`, `Torch.lua`):** Added `issecret` guards to `MountSwap.lua` `HostileTarget()`, and tracked `attrsDirty` + `bindingsDirty` when `BAG_UPDATE_DELAYED` fires in combat so `Torch.lua` flushes secure attributes and override bindings on `PLAYER_REGEN_ENABLED`.
+
+### Optimized
+- **Combat & Display (`Display.lua`, `Range.lua`, `Aggro.lua`, `Hunter.lua`):** Replaced `Display.lua`'s continuous per-frame `OnUpdate` with a `0.1 s` `C_Timer.NewTicker` + glide-only `OnUpdate`; gated `Range.lua` `UNIT_AURA("player")` via idempotent `SetActive(on)`; hoisted `HasTarget()` in `Aggro.lua` to skip `UnitIsUnit` when untargeted and added per-scan `scanNilSteps` item skipping; converted `Hunter.lua` UI frames (`fixBtn`, `warnBanner`, `dungeonBar`) to lazy builders with hoisted `HUNTER_EVENTS` and integer bitmask settings signatures.
+- **World, Maps, Items, Nemesis & Options (`World.lua`, `WorldMap.lua`, `CaveData.lua`, `DungeonData.lua`, `DungeonRenderer.lua`, `Restock.lua`, `Nemesis/*`, `Options.lua`):** Short-circuited `World.lua` `UnitQuestObjective()` tooltips on known herb/ore/quest objects with negative caching and throttled `pinged` pruning (`30 s`); cached `WorldMap.lua` `RenderDungeonEntrances` per `mapID` (versioned by `DungeonData.packVersion`) and unit-filtered `UNIT_SPELLCAST_SENT` to `"player"`; lazy-indexed `CaveData.lua` and `DungeonData.lua` with precomputed `boss.nameLow` and `ent.isPortal`; consolidated `Restock.lua` bag checks into `ClassifyBag()`; removed per-plate `pcall` closures, double `GUID`/`name` reads, `unit .. "target"` concats, sort closures, and table alert tokens in `Nemesis/*` (plus `alertAt` pruning and `Rankings:AtLeast`); and eliminated double tab refresh in `Options.lua:Show()`.
+
+### Changed & Hardened
+- **Branding & Parity (`ArsenalForever.toc`, `Core.lua`, `Execute.lua`, `World.lua`, `ItemLock.lua`):** Standardized addon title and chat prefix to red + Forever gold (`|cffd93a3aArsenal|r |cffe7c45bForever|r`); restored `pcall` guards on `Execute.lua` `IsShown()` and added `SafeUnitBool` guards in `World.lua`; renamed `ItemLock.lua` frame properties to `arsenalForever*`; added `AggroForever`, `SpotForever`, and `NicheForever` to `LEGACY_ADDONS`; removed dead locals (`NumSlots`, `BAR_H_MIN`, `scanAcc`, `since`); and added `.luacheckrc` + GitHub Actions CI (`ci.yml`).
+
 # Arsenal Forever — 1.4.3 (2026-12-29)
 
 ### Fixed

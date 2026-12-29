@@ -14,6 +14,7 @@ ns.Alerts = Alerts
 
 local banner, prompt
 local queue = {}
+local alertSeq, promptSeq = 0, 0
 
 local function Build()
   banner = CreateFrame("Frame", "ArsenalForeverNemesisAlert", UIParent, "BackdropTemplate")
@@ -130,7 +131,8 @@ local function Display(a)
   if ns.settings.animations then banner.fadeIn:Play() end
   if a.sound then Theme:PlaySound(a.sound) end
 
-  local token = {}
+  alertSeq = alertSeq + 1
+  local token = alertSeq
   banner.token = token
   C_Timer.After(ns.settings.alertDuration or 4, function()
     if banner.token ~= token then return end
@@ -331,7 +333,8 @@ function Alerts:Prompt(candidates, death)
   prompt:Show()
   Theme:PlaySound("DEATH_RECORDED")
 
-  local token = {}
+  promptSeq = promptSeq + 1
+  local token = promptSeq
   prompt.token = token
   C_Timer.After(C.ATTRIBUTION.PROMPT_TIMEOUT, function()
     if prompt.token == token then prompt:Hide() end

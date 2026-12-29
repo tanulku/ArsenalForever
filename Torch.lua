@@ -50,6 +50,7 @@ local previewToken = 0
 local waitTimer
 local optionsOpen = false
 local bindingsDirty = false
+local attrsDirty = false
 local previewPendingSync = false
 local eventsState = ""
 
@@ -485,7 +486,11 @@ local function ApplyHolderLayer()
 end
 
 local function RefreshSecureAttrs()
-  if InCombatLockdown() then return end
+  if InCombatLockdown() then
+    attrsDirty = true
+    return
+  end
+  attrsDirty = false
   local itemAttr = (torchBag ~= nil and torchSlot ~= nil)
     and (tostring(torchBag) .. " " .. tostring(torchSlot))
     or ("item:" .. tostring(torchID or TORCH_ITEM_ID))
@@ -675,6 +680,7 @@ events:SetScript("OnEvent", function(_, event)
   if event == "PLAYER_REGEN_ENABLED" then
     dismissed = false
     previewPendingSync = false
+    if attrsDirty then RefreshSecureAttrs() end
     if bindingsDirty then ApplyBindings() end
     SyncEvents()
     syncPending = false
@@ -688,6 +694,9 @@ events:SetScript("OnEvent", function(_, event)
       if not InCombatLockdown() then
         RefreshSecureAttrs()
         ApplyBindings()
+      else
+        bindingsDirty = true
+        attrsDirty = true
       end
       SyncEvents()
       NotifyUI()
@@ -713,7 +722,7 @@ SyncEvents = function()
   local wantFull = enabled and hasTorch
   EnsureStateDriver(wantFull or previewActive)
   local wantBagOnly = (not wantFull) and (enabled or optionsOpen)
-  local wantRegen = (not wantFull) and (bindingsDirty or previewPendingSync)
+  local wantRegen = (not wantFull) and (bindingsDirty or attrsDirty or previewPendingSync)
   local state = (wantFull and "F" or "0") .. (wantBagOnly and "B" or "0") .. (wantRegen and "R" or "0")
   if state == eventsState then return end
   eventsState = state

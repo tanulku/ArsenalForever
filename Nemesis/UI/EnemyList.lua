@@ -320,7 +320,7 @@ function UI.EnemyList(parent)
         UI.SetRankIcon(row.icon, rec.rank, rec.pinned)
         local name = ns.DisplayName(rec)
         if rec.synthetic then name = L["[TEST]"] .. " " .. name end
-        if rec.pinned and row.icon:IsShown() and ns.Rankings:Index(rec.rank) >= ns.Rankings:Index("RIVAL") then
+        if rec.pinned and row.icon:IsShown() and ns.Rankings:AtLeast(rec.rank, "RIVAL") then
           name = name .. " *"
         end
         row.name:SetText(name)

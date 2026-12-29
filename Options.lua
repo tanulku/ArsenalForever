@@ -2535,8 +2535,9 @@ function O:Show(tabKey)
   end
   if tabKey ~= nil then currentTab = ResolveTab(tabKey) end
   if not frame then Build() end
+  local wasShown = frame:IsShown()
   if selectTab then selectTab(currentTab) end
-  if setNemView then setNemView(nemView) end
+  if wasShown and currentTab == NEMESIS_TAB and setNemView then setNemView(nemView) end
   frame:Show()
   if frame.Raise then frame:Raise() end
 end

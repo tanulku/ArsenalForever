@@ -1,5 +1,5 @@
 ## Interface: 16001
-## Title: |cffe7c45bArsenal|r Forever
+## Title: |cffd93a3aArsenal|r |cffe7c45bForever|r
 ## Notes: Range tools, world helpers, World/Cave/Dungeon Maps, and PvP Nemesis ledger for WoW Forever. Type |cffffd100/af|r to open settings, |cffffd100/af map|r for the map, or |cffffd100/nemesis|r for your ledger.
 ## Author: tanulku
 ## Version: @project-version@

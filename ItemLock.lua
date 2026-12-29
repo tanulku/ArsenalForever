@@ -37,11 +37,6 @@ local function ItemLink(bag, slot)
   return fn and fn(bag, slot)
 end
 
-local function NumSlots(bag)
-  local fn = C_Container and C_Container.GetContainerNumSlots or GetContainerNumSlots
-  return fn and fn(bag) or 0
-end
-
 local function LinkID(link)
   if not link or issecret(link) or type(link) ~= "string" then return nil end
   return tonumber(link:match("item:(%d+)"))
@@ -437,13 +432,13 @@ end
 function Mark(button, blizzard)
   if IsForbidden(button) then return end
   local isBliz = (blizzard or marked[button] or IsBlizzardButton(button)) and true or false
-  if isBliz and not globalClicks and not button.rangeForeverHooked then
-    button.rangeForeverHooked = true
+  if isBliz and not globalClicks and not button.arsenalForeverHooked then
+    button.arsenalForeverHooked = true
     button:HookScript("OnClick", function(self, btn)
       if btn == "RightButton" then ToggleAt(self) end
     end)
   end
-  local ov = button.rangeForeverLock
+  local ov = button.arsenalForeverLock
   if not ov then
     ov = CreateFrame("Frame", nil, button)
     ov:SetAllPoints(button)
@@ -453,7 +448,7 @@ function Mark(button, blizzard)
     t:SetSize(30, 30)
     t:SetPoint("TOPLEFT", -4, 4)
     ov.icon = t
-    button.rangeForeverLock = ov
+    button.arsenalForeverLock = ov
   end
   marked[button] = isBliz
   if not isBliz then
@@ -475,6 +470,8 @@ end
 local function MarkBlizzard(button)
   Mark(button, true)
 end
+
+local pending = false
 
 local function OnItemButtonUpdate(button)
   if not (button and Active()) then return end
@@ -533,7 +530,6 @@ ScanOnOpen = function()
   ScanSoon(true)
 end
 
-local pending = false
 local function RunRefresh()
   pending = false
   local active = Active()
@@ -543,7 +539,7 @@ local function RunRefresh()
     if anyShown then
       anyShown = false
       for b in pairs(marked) do
-        if not IsForbidden(b) and b.rangeForeverLock then b.rangeForeverLock:Hide() end
+        if not IsForbidden(b) and b.arsenalForeverLock then b.arsenalForeverLock:Hide() end
       end
     end
     return
@@ -702,7 +698,7 @@ function L:Debug()
   for b, isBliz in pairs(marked) do
     total = total + 1
     if isBliz then blizCount = blizCount + 1 else addonCount = addonCount + 1 end
-    if not IsForbidden(b) and b.rangeForeverLock and SafeShown(b.rangeForeverLock) then
+    if not IsForbidden(b) and b.arsenalForeverLock and SafeShown(b.arsenalForeverLock) then
       shownLocks = shownLocks + 1
     end
   end
@@ -757,7 +753,7 @@ function L:Debug()
     local isBliz = marked[btn] or IsBlizzardButton(btn)
     local bag, slot = BagSlot(btn, isBliz)
     local itemID = bag and ItemID(bag, slot) or nil
-    local ov = btn.rangeForeverLock
+    local ov = btn.arsenalForeverLock
     local fields = {}
     if type(btn.GetBagID) == "function" then fields[#fields + 1] = "GetBagID" end
     if type(btn.GetBag) == "function" then fields[#fields + 1] = "GetBag" end
@@ -804,7 +800,7 @@ SyncEvents = function()
     if anyShown then
       anyShown = false
       for b in pairs(marked) do
-        if not IsForbidden(b) and b.rangeForeverLock then b.rangeForeverLock:Hide() end
+        if not IsForbidden(b) and b.arsenalForeverLock then b.arsenalForeverLock:Hide() end
       end
     end
     return

@@ -441,8 +441,6 @@ local function AddToSkillIndex(idx, nameIdx, rawIdx, entry, nodeType, name, name
   local rec = {
     idx = rawIdx,
     entry = entry,
-    x = EntryX(entry),
-    y = EntryY(entry),
     name = name,
     meta = meta,
     req = meta.req,
@@ -503,8 +501,8 @@ local function PushRenderItem(count, rec, tier, r, g, bCol, label)
   end
   item.idx = rec.idx
   item.entry = rec.entry
-  item.x = rec.x
-  item.y = rec.y
+  item.x = EntryX(rec.entry)
+  item.y = EntryY(rec.entry)
   item.name = rec.name
   item.meta = rec.meta
   item.tier = tier

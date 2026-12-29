@@ -4,7 +4,7 @@ local ADDON, ns = ...
 _G.ArsenalForever = ns
 
 local function Print(...)
-  print("|cffe7c45bArsenal|r Forever:", ...)
+  print("|cffd93a3aArsenal|r |cffe7c45bForever|r:", ...)
 end
 ns.Print = Print
 
@@ -281,6 +281,9 @@ local LEGACY_ADDONS = {
   { name = "RangeForever", global = "RangeForever" },
   { name = "NemesisForever", global = "NemesisForever" },
   { name = "LastHitForever", global = "LastHitForever" },
+  { name = "AggroForever", global = "AggroForever" },
+  { name = "SpotForever", global = "SpotForever" },
+  { name = "NicheForever", global = "NicheForever" },
 }
 
 local function WarnLegacyAddons()

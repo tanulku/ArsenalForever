@@ -360,16 +360,24 @@ local function PositiveLevel(lvl)
   return nil
 end
 
-function Ledger:InfoFromUnit(unit)
-  if not unit or not ns.Safe(UnitExists(unit)) then return nil end
-  if not ns.Safe(UnitIsPlayer(unit)) then return nil end
-  local name, realm = UnitName(unit)
-  name, realm = ns.Safe(name), ns.Safe(realm)
+function Ledger:InfoFromUnit(unit, preGuid, preName, preRealm)
+  if not unit or (preName == nil and (not ns.Safe(UnitExists(unit)) or not ns.Safe(UnitIsPlayer(unit)))) then
+    return nil
+  end
+  local name, realm
+  if preName ~= nil then
+    name, realm = preName, preRealm
+  else
+    name, realm = UnitName(unit)
+    name, realm = ns.Safe(name), ns.Safe(realm)
+  end
   if not name or name == "" or name == UNKNOWNOBJECT then return nil end
+  local guid = preGuid
+  if guid == nil then guid = ns.Safe(UnitGUID(unit)) end
   local race = ns.Safe((UnitRace(unit)))
   local _, classFile = UnitClass(unit)
   return {
-    guid = ns.Safe(UnitGUID(unit)),
+    guid = guid,
     name = name,
     realm = (realm and realm ~= "") and realm or nil,
     faction = ns.Safe((UnitFactionGroup(unit))),

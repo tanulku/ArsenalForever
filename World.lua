@@ -195,6 +195,8 @@ end
 
 local questNameCache = {}
 local questNameCacheCount = 0
+local unitTooltipMissCache = {}
+local unitTooltipMissCount = 0
 local cleanWordsCache = {}
 local cleanWordsCacheCount = 0
 local QUEST_CACHE_MAX = 200
@@ -207,8 +209,10 @@ local function ReadObjectives()
   wipe(objectiveClean)
   wipe(questTitles)
   wipe(questNameCache)
+  wipe(unitTooltipMissCache)
   wipe(cleanWordsCache)
   questNameCacheCount = 0
+  unitTooltipMissCount = 0
   cleanWordsCacheCount = 0
   local QL = C_QuestLog
   local count = QL and QL.GetNumQuestLogEntries and QL.GetNumQuestLogEntries()
@@ -444,12 +448,19 @@ local function TooltipQuest(lines)
   return nil
 end
 
-local function UnitQuestObjective()
+local function UnitQuestObjective(name)
+  if objectivesDirty then ReadObjectives() end
+  if name and unitTooltipMissCache[name] then return nil end
   if not (C_TooltipInfo and C_TooltipInfo.GetUnit) then return nil end
   local ok, data = pcall(C_TooltipInfo.GetUnit, UNIT)
-  if not ok or issecret(data) or type(data) ~= "table" then return nil end
+  if not ok or issecret(data) or type(data) ~= "table" or type(data.lines) ~= "table" or not data.lines[1] then return nil end
   SurfaceTooltip(data)
-  return TooltipQuest(data.lines)
+  local res = TooltipQuest(data.lines)
+  if not res and name and unitTooltipMissCount < QUEST_CACHE_MAX then
+    unitTooltipMissCache[name] = true
+    unitTooltipMissCount = unitTooltipMissCount + 1
+  end
+  return res
 end
 
 local function UnitIsQuestRelated()
@@ -470,7 +481,11 @@ local plate, kind, blocked, inRange, seen
 local holdUntil, litGUID, heldGUID, heldPlate, lootedGUID
 local holdFacing, holdZoom, holdMouseX, holdMouseY
 local waitingPlate = false
-local since = 0
+local function SafeUnitBool(fn)
+  if not fn then return false end
+  local ok, v = pcall(fn, UNIT)
+  return ok and not issecret(v) and v == true
+end
 -- Fading out (a looted object): when it began and the jewel's alpha then.
 local fadeStart, fadeFrom
 local jewelAlpha = 1
@@ -479,6 +494,7 @@ local Release, Moving, CaptureView, ViewChanged
 local trace = false
 local polls, lastRaw = 0, nil   -- range checks run, and the game's last answer (for /af worlddebug)
 local pinged = {}               -- object GUID -> when it last pinged
+local nextPingPrune = 0
 -- Objects you were in reach of and could use, by GUID -> when. While you pick a herb the game shows
 -- the "unable" cursor for a moment; one you could use stays usable (your skill doesn't drop).
 local usable = {}
@@ -794,7 +810,7 @@ end
 
 -- A change shows once two checks in a row agree, so standing on the edge of reach doesn't flicker.
 function W:CheckRange()
-  local now = UnitIsInInteractRange and UnitIsInInteractRange(UNIT) == true
+  local now = SafeUnitBool(UnitIsInInteractRange)
   polls = polls + 1
   if now ~= lastRaw then
     lastRaw = now
@@ -850,11 +866,15 @@ local function Attach(newPlate, newKind, newBlocked)
     litGUID, heldGUID = who, nil
     local now = GetTime()
     local again = math.max(PING_MIN, ns.db.worldPingAgain or PING_MIN)
-    for guid, at in pairs(pinged) do
-      if now - at >= again then pinged[guid] = nil end
+    if now >= nextPingPrune then
+      nextPingPrune = now + 30
+      for guid, at in pairs(pinged) do
+        if now - at >= again then pinged[guid] = nil end
+      end
     end
     if ping and who then
-      if pinged[who] or back then ping = false else pinged[who] = now end
+      local prev = pinged[who]
+      if (prev and now - prev < again) or back then ping = false else pinged[who] = now end
     end
     if trace then
       local rawName = UnitName(UNIT)
@@ -868,7 +888,7 @@ local function Attach(newPlate, newKind, newBlocked)
   glow:Show()
   if inRange == nil or changed then
     -- First look: straight to its state.
-    inRange = UnitIsInInteractRange and UnitIsInInteractRange(UNIT) == true
+    inRange = SafeUnitBool(UnitIsInInteractRange)
     Look(inRange)
   end
   if driver then
@@ -885,7 +905,7 @@ function W:Evaluate()
     fadeStart = nil
     return Release("turned off, or in combat")
   end
-  if not (UnitIsGameObject and UnitIsGameObject(UNIT) == true) then
+  if not SafeUnitBool(UnitIsGameObject) then
     if not (plate or holdUntil) then return Release() end
     local other = UnitName(UNIT)
     if other == nil then return Hold("the game picked nothing") end
@@ -893,11 +913,16 @@ function W:Evaluate()
   end
   local name = UnitName(UNIT)
   if type(name) ~= "string" or issecret(name) then return Release("the object has no name") end
-  local objective = UnitIsQuestRelated() or QuestObjective(name) or UnitQuestObjective()
-  local newKind, newBlocked = W.Kind(name, CursorName(), objective)
+  local cursor = CursorName()
+  local baseKind = W.Kind(name, cursor, nil)
+  local objective = UnitIsQuestRelated() or QuestObjective(name)
+  if not objective and not (baseKind == "quest" or ((baseKind == "herb" or baseKind == "ore") and Trained(baseKind))) then
+    objective = UnitQuestObjective(name)
+  end
+  local newKind, newBlocked = W.Kind(name, cursor, objective)
   -- The cursor says "unable" for an object that is only too far away as well: it means you can't
   -- use it (skill too low) only once you're in reach.
-  newBlocked = TooLow(newBlocked, UnitIsInInteractRange and UnitIsInInteractRange(UNIT) == true)
+  newBlocked = TooLow(newBlocked, SafeUnitBool(UnitIsInInteractRange))
   local newPlate = newKind and C_NamePlate and C_NamePlate.GetNamePlateForUnit(UNIT)
   -- A useful object without its nameplate yet: NAME_PLATE_UNIT_ADDED comes back here when it arrives.
   waitingPlate = newKind ~= nil and not newPlate
@@ -1088,7 +1113,7 @@ end
 local questLookSoon = false
 local function QuestLook()
   questLookSoon = false
-  if plate or (UnitIsGameObject and UnitIsGameObject(UNIT) == true) then W:Evaluate() end
+  if plate or SafeUnitBool(UnitIsGameObject) then W:Evaluate() end
 end
 
 local function HasLootSource(guid, ...)
@@ -1167,20 +1192,19 @@ function W:Debug()
       .. ((hk and not Trained(hk)) and " (not trained)" or hb and " (can't use yet)" or "")
       .. ", marked: " .. Show(hover and hover:IsShown()))
   end
-  local isObject = UnitIsGameObject and UnitIsGameObject(UNIT)
-  if isObject ~= true then
+  if not SafeUnitBool(UnitIsGameObject) then
     print("  no object picked right now.")
     return
   end
   local name = UnitName(UNIT)
   local cursor = CursorName()
   local questRelated = UnitIsQuestRelated()
-  local objective = type(name) == "string" and not issecret(name) and (QuestObjective(name) or UnitQuestObjective()) or nil
+  local objective = type(name) == "string" and not issecret(name) and (QuestObjective(name) or UnitQuestObjective(name)) or nil
   print("  object: " .. Show(name) .. ", cursor: " .. Show(cursor) .. ", questRelated: " .. Show(questRelated) .. ", objective: " .. Show(objective))
   local k, b = W.Kind(name, cursor, questRelated or objective)
   print("  kind: " .. Show(k) .. (b and " (can't use yet)" or "") .. ", nameplate: "
     .. Show(C_NamePlate and C_NamePlate.GetNamePlateForUnit(UNIT) ~= nil)
-    .. ", in reach: " .. Show(UnitIsInInteractRange and UnitIsInInteractRange(UNIT))
+    .. ", in reach: " .. Show(SafeUnitBool(UnitIsInInteractRange))
     .. ", lit: " .. Show(glow and glow:IsShown()) .. (holdUntil and " (held)" or ""))
   print("  range checks run: " .. polls .. ", checking now: " .. Show(driver and driver:IsVisible())
     .. ", shown as: " .. (inRange == nil and "-" or inRange and "in reach" or "out of reach"))

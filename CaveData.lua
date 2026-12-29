@@ -659,14 +659,22 @@ local LIST = {
 
 local BY_ID = {}
 local BY_WORLD = { [0] = {}, [1] = {} }
-for _, c in ipairs(LIST) do
-  BY_ID[c.id] = c
-  local bucket = BY_WORLD[c.worldMap]
-  if bucket then bucket[#bucket + 1] = c end
+local indexed = false
+local function EnsureIndexed()
+  if indexed then return end
+  indexed = true
+  for _, c in ipairs(LIST) do
+    BY_ID[c.id] = c
+    local bucket = BY_WORLD[c.worldMap]
+    if bucket then bucket[#bucket + 1] = c end
+  end
 end
 
 function CD:GetAll() return LIST end
-function CD:GetById(id) return id and BY_ID[id] or nil end
+function CD:GetById(id)
+  EnsureIndexed()
+  return id and BY_ID[id] or nil
+end
 
 local function TextMatches(cave, zLow, sLow, mLow)
   if not cave.matchNames then return false end
@@ -695,6 +703,7 @@ end
 -- Fast zero-allocation bounding-box check used before querying zone/subzone strings.
 function CD:HasCaveAtPoint(worldMap, wX, wY)
   if not (worldMap and wX and wY) then return false end
+  EnsureIndexed()
   local bucket = BY_WORLD[worldMap]
   if not bucket then return false end
   for _, cave in ipairs(bucket) do
@@ -711,6 +720,7 @@ end
 -- Returns (cave, floorIndex) or (nil, nil).
 function CD:FindCave(worldMap, wX, wY, isIndoors, zoneText, subzoneText, miniText, bestMapType)
   if not (worldMap and wX and wY) then return nil, nil end
+  EnsureIndexed()
   local bucket = BY_WORLD[worldMap]
   if not bucket then return nil, nil end
 

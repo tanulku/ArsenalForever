@@ -124,6 +124,15 @@ local function Apply(m, rec)
   m.glow:SetVertexColor(c[1], c[2], c[3], 0.35)
 end
 
+local function ApplyMark(plate, rec)
+  local m = plate.ArsenalNemesisMarker or CreateMarker(plate)
+  plate.ArsenalNemesisMarker = m
+  Apply(m, rec)
+  Anchor(m, plate)
+  m:Show()
+  active[plate] = rec.key
+end
+
 function NP:Mark(unit, rec)
   if not ns:IsEnabled() then return end
   local plate = PlateFor(unit)
@@ -132,15 +141,7 @@ function NP:Mark(unit, rec)
     self:Unmark(unit)
     return
   end
-  local ok = pcall(function()
-    local m = plate.ArsenalNemesisMarker or CreateMarker(plate)
-    plate.ArsenalNemesisMarker = m
-    Apply(m, rec)
-    Anchor(m, plate)
-    m:Show()
-    active[plate] = rec.key
-  end)
-  if not ok then active[plate] = nil end
+  if not pcall(ApplyMark, plate, rec) then active[plate] = nil end
 end
 
 function NP:Unmark(unit)
@@ -153,6 +154,16 @@ function NP:Unmark(unit)
   active[plate] = nil
 end
 
+local function RefreshActivePlate(plate, m, rec)
+  if rec and ns.settings.nameplateMarkers and not rec.muted then
+    Apply(m, rec)
+    m:Show()
+  else
+    m:Hide()
+    active[plate] = nil
+  end
+end
+
 function NP:RefreshActive()
   for plate, key in pairs(active) do
     if plate.IsForbidden and plate:IsForbidden() then
@@ -163,16 +174,7 @@ function NP:RefreshActive()
         active[plate] = nil
       else
         local rec = ns.Ledger:Get(key)
-        local ok = pcall(function()
-          if rec and ns.settings.nameplateMarkers and not rec.muted then
-            Apply(m, rec)
-            m:Show()
-          else
-            m:Hide()
-            active[plate] = nil
-          end
-        end)
-        if not ok then active[plate] = nil end
+        if not pcall(RefreshActivePlate, plate, m, rec) then active[plate] = nil end
       end
     end
   end

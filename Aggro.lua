@@ -85,7 +85,6 @@ local SEGMENTS = 5         -- blocks: green, lime, yellow, orange, red (3 also w
 local SEG_W = 36           -- px per block
 local SEG_GAP = 4          -- px gap between blocks
 local BAR_W = SEGMENTS * SEG_W + (SEGMENTS - 1) * SEG_GAP -- 196 px
-local BAR_H_MIN = 4        -- px height at the left tip
 local BAR_H_MAX = 24       -- px height at the right end
 local SEG_TEX = MEDIA .. "aggro-seg%d.tga" -- baked rounded, anti-aliased blocks (top: fill, bottom: rim)
 local SEG_PAD = 2          -- px padding baked around each block in SEG_TEX
@@ -269,14 +268,21 @@ local function BuildSteps()
   stepsDirty = false
 end
 
+local scanNilSteps = {}
+
 local function CheckStep(step, unit)
   local items = step.items
-  if items and C_Item and C_Item.IsItemInRange then
+  if items and not scanNilSteps[step] and C_Item and C_Item.IsItemInRange then
+    local sawSecret, sawErr = false, false
     for i = 1, #items do
       local id = items[i]
       local ok, raw = pcall(C_Item.IsItemInRange, id, unit)
-      if not ok then break end
+      if not ok then
+        sawErr = true
+        break
+      end
       if issecret(raw) then
+        sawSecret = true
         lastSecret = true
         return "secret"
       end
@@ -285,6 +291,9 @@ local function CheckStep(step, unit)
         if i > 1 then items[1], items[i] = id, items[1] end
         return v
       end
+    end
+    if not sawSecret and not sawErr then
+      scanNilSteps[step] = true
     end
   end
   if step.interact and CheckInteractDistance then
@@ -830,7 +839,6 @@ end)
 ---------------------------------------------------------------------------
 local trackedPlates = {}   -- unitToken -> true
 local evFrame = CreateFrame("Frame")
-local scanAcc = 0
 local targetLevel, targetFill, targetExact = 0, 0, false
 local curDanger, curCaution, curSoft = 0, 0, 0
 local curBarFill, curBarAlpha = 0, 0
@@ -967,6 +975,7 @@ local function ScanThreats()
   end
 
   lastSecret = false
+  wipe(scanNilSteps)
   local wantApproach = UsesBar(ActiveStyle())
   local pLevel = PlayerLevel()
   local pStealth = IsPlayerStealthed()
@@ -982,9 +991,10 @@ local function ScanThreats()
   end
 
   if not (bestLevel >= 2 and bestFill >= 1) then
+    local hasTarget = HasTarget()
     for unit in pairs(trackedPlates) do
       local isTarget = false
-      if UnitIsUnit then
+      if hasTarget and UnitIsUnit then
         local ok, same = pcall(UnitIsUnit, unit, "target")
         isTarget = (ok and Readable(same) and same == true) and true or false
       end

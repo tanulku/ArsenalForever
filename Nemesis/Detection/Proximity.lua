@@ -50,9 +50,10 @@ end
 function P:MatchUnit(unit)
   if not ns.char or next(ns.char.enemies) == nil or not ns.ZoneRules:IsEnemyPlayer(unit) then return nil end
   local guid = ns.Safe(UnitGUID(unit))
-  local name = ns.Safe((UnitName(unit)))
+  local rawName, rawRealm = UnitName(unit)
+  local name, realm = ns.Safe(rawName), ns.Safe(rawRealm)
   if not ns.Ledger:HasPotentialMatch(guid, name) then return nil end
-  local info = ns.Ledger:InfoFromUnit(unit)
+  local info = ns.Ledger:InfoFromUnit(unit, guid, name, realm)
   if not info then return nil end
   return ns.Ledger:Match(info), info
 end
@@ -129,6 +130,11 @@ end)
 
 ns:Listen("ENTERING_WORLD", function()
   ClearPlateKeys()
+  local now = GetTime()
+  local cd = (ns.settings and ns.settings.alertCooldown) or 60
+  for k, at in pairs(alertAt) do
+    if now - at >= cd then alertAt[k] = nil end
+  end
   RefreshZone()
 end)
 ns:Listen("ENABLED_CHANGED", function(on)

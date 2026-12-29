@@ -792,8 +792,12 @@ function DR:Render(mapCanvas, mapMask, dungeon, floorIndex, state, cbs)
     local gateSize = math.max(18, math.min(26, math.floor(cw * 0.032)))
     for i, ent in ipairs(floor.entrances) do
       local eb = EnsureEntranceBtn(mapCanvas, i)
-      local lblLow = type(ent.label) == "string" and ent.label:lower() or ""
-      local isPortal = (not ent.targetFloor and not lblLow:find("exit", 1, true))
+      local isPortal = ent.isPortal
+      if isPortal == nil then
+        local lblLow = type(ent.label) == "string" and ent.label:lower() or ""
+        isPortal = (not ent.targetFloor and not lblLow:find("exit", 1, true))
+        ent.isPortal = isPortal
+      end
       eb.entLabel = ent.label
       eb.targetFloor = ent.targetFloor
       ApplyEntranceIcon(eb, dungeon, ent, isPortal and portalSize or gateSize)
@@ -808,7 +812,8 @@ function DR:Render(mapCanvas, mapMask, dungeon, floorIndex, state, cbs)
     local bSize = math.max(15, math.min(20, math.floor(cw * 0.032)))
     for i, boss in ipairs(floor.bosses) do
       local bb = EnsureBossBtn(mapCanvas, i)
-      local killed = boss.name and bossKills[boss.name:lower()] == true
+      local bKey = boss.nameLow or (boss.name and boss.name:lower())
+      local killed = bKey and bossKills[bKey] == true
       local pinX, pinY = boss.x, boss.y
       bb:SetSize(bSize, bSize)
       bb.fill:SetSize(bSize - 4, bSize - 4)

@@ -1415,12 +1415,15 @@ local LIST = {
 DD.LIST = LIST
 
 local BY_ID = {}
+local EnsureIndexed
 
 function DD:GetById(id)
+  EnsureIndexed()
   return id and BY_ID[id] or nil
 end
 
 function DD:GetByCategory(category)
+  EnsureIndexed()
   local out = {}
   if category == "dungeons" then
     for _, d in ipairs(LIST) do
@@ -1445,6 +1448,7 @@ function DD:GetByCategory(category)
 end
 
 function DD:CategoryCounts()
+  EnsureIndexed()
   local c = { classic = 0, forever = 0, raid = 0, dungeons = 0 }
   for _, d in ipairs(LIST) do
     if c[d.category] ~= nil then
@@ -1508,9 +1512,16 @@ local function IndexDungeon(d)
           end
         end
       end
+      if floor.entrances then
+        for _, ent in ipairs(floor.entrances) do
+          local lblLow = type(ent.label) == "string" and ent.label:lower() or ""
+          ent.isPortal = (not ent.targetFloor and not lblLow:find("exit", 1, true))
+        end
+      end
       if floor.bosses then
         for _, boss in ipairs(floor.bosses) do
           local bn = Normalize(boss.name)
+          boss.nameLow = (type(boss.name) == "string") and boss.name:lower() or nil
           if bn ~= "" then
             bossIndex[#bossIndex + 1] = { floorIdx = fIdx, boss = boss, nameLow = bn }
           end
@@ -1529,9 +1540,25 @@ local function IndexDungeon(d)
   d._bossIndex = bossIndex
 end
 
-for _, d in ipairs(LIST) do IndexDungeon(d) end
+DD.packVersion = 0
+local indexed = false
+local pendingExternal = {}
+local ApplyExternal
+
+EnsureIndexed = function()
+  if indexed then return end
+  indexed = true
+  for _, d in ipairs(LIST) do IndexDungeon(d) end
+  if #pendingExternal > 0 then
+    for _, pack in ipairs(pendingExternal) do
+      ApplyExternal(pack[1], pack[2])
+    end
+    for i = #pendingExternal, 1, -1 do pendingExternal[i] = nil end
+  end
+end
 
 function DD:FindByInstance(instanceID, instanceName, subzoneText)
+  EnsureIndexed()
   local sub = Normalize(subzoneText)
   local nameLow = Normalize(instanceName)
 
@@ -1585,6 +1612,7 @@ function DD:FindByInstance(instanceID, instanceName, subzoneText)
 end
 
 function DD:MatchSubzoneFloor(dungeon, subzoneText)
+  EnsureIndexed()
   if not (dungeon and dungeon.floors) then return nil, nil end
   local sub = Normalize(subzoneText)
   if sub == "" then return nil, nil end
@@ -1620,6 +1648,7 @@ function DD:MatchSubzoneFloor(dungeon, subzoneText)
 end
 
 function DD:FindBoss(dungeon, bossName, exactOnly)
+  EnsureIndexed()
   if not (dungeon and dungeon._bossIndex and type(bossName) == "string") then return nil, nil end
   local target = Normalize(bossName)
   if target == "" then return nil, nil end
@@ -1702,11 +1731,13 @@ local WORLD_ENTRANCES = {
 }
 
 function DD:GetWorldEntrances(mapID)
+  EnsureIndexed()
   if type(mapID) ~= "number" then return nil end
   return WORLD_ENTRANCES[mapID]
 end
 
 function DD:FindByName(name)
+  EnsureIndexed()
   local target = Normalize(name)
   if target == "" then return nil end
   for _, d in ipairs(LIST) do
@@ -1731,7 +1762,7 @@ end
 -- and data together -- and register themselves from there at load. Without
 -- the pack they do not exist here at all: unlisted, unpinned, unrendered.
 ---------------------------------------------------------------------------
-function DD:RegisterExternalDungeons(dungeons, entrances)
+ApplyExternal = function(dungeons, entrances)
   if type(dungeons) == "table" then
     for _, d in ipairs(dungeons) do
       if type(d) == "table" and d.id and not BY_ID[d.id] then
@@ -1760,6 +1791,15 @@ function DD:RegisterExternalDungeons(dungeons, entrances)
         end
       end
     end
+  end
+end
+
+function DD:RegisterExternalDungeons(dungeons, entrances)
+  DD.packVersion = DD.packVersion + 1
+  if indexed then
+    ApplyExternal(dungeons, entrances)
+  else
+    pendingExternal[#pendingExternal + 1] = { dungeons, entrances }
   end
 end
 

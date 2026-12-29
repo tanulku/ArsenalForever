@@ -61,7 +61,13 @@ function M:Set(slot, id)
 end
 
 local function HostileTarget()
-  return UnitExists("target") and UnitCanAttack("player", "target") and not UnitIsDead("target")
+  local ex = UnitExists("target")
+  if issecret(ex) or not ex then return false end
+  local atk = UnitCanAttack("player", "target")
+  if issecret(atk) or atk ~= true then return false end
+  local dead = UnitIsDead("target")
+  if not issecret(dead) and dead == true then return false end
+  return true
 end
 
 function M:Wanted()

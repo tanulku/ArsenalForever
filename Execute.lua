@@ -185,14 +185,22 @@ end
 local function AnchorOverlay(ov, plate)
   local yOff = BASE_Y + OffsetY()
   local target = plate
-  local nem = plate.ArsenalNemesisMarker
-  local nemShown = nem and nem.IsShown and nem:IsShown()
-  if Readable(nemShown) and nemShown then
+  local nem = plate.NemesisForeverMarker or plate.ArsenalForeverNemesisMarker or plate.ArsenalNemesisMarker
+  local rawNemShown = false
+  if nem and nem.IsShown then
+    local okN, ns_ = pcall(nem.IsShown, nem)
+    rawNemShown = okN and ns_
+  end
+  if Readable(rawNemShown) and rawNemShown then
     target = nem
   else
     local name = plate.UnitFrame and plate.UnitFrame.name
-    local nameShown = name and name.IsShown and name:IsShown()
-    if Readable(nameShown) and nameShown then
+    local rawNameShown = false
+    if name and name.IsShown then
+      local okNm, nm_ = pcall(name.IsShown, name)
+      rawNameShown = okNm and nm_
+    end
+    if Readable(rawNameShown) and rawNameShown then
       target = name
     end
   end
@@ -306,8 +314,12 @@ local function RefreshHealthOnly(unit)
     ov:SetAlpha(0)
     return
   end
-  local nem = plate.ArsenalNemesisMarker
-  local rawNemShown = nem and nem.IsShown and nem:IsShown()
+  local nem = plate.NemesisForeverMarker or plate.ArsenalForeverNemesisMarker or plate.ArsenalNemesisMarker
+  local rawNemShown = false
+  if nem and nem.IsShown then
+    local okN, ns_ = pcall(nem.IsShown, nem)
+    rawNemShown = okN and ns_
+  end
   local nemShown = (Readable(rawNemShown) and rawNemShown) and true or false
   if nemShown ~= (ov.anchorRef == nem and nem ~= nil) then
     AnchorOverlay(ov, plate)

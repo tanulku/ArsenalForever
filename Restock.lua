@@ -254,51 +254,6 @@ local function MaxBagIndex()
   return base
 end
 
-local function IsReagentBag(bag, bagType)
-  if bag == 0 then return false end
-  local rb = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
-  if rb and bag == rb then return true end
-  if bagType and BitMatches(bagType, 2048) then return true end
-  local invID = ContainerInvID(bag)
-  if invID and GetInventoryItemID then
-    local bagItemID = CleanNum(GetInventoryItemID("player", invID))
-    if bagItemID then
-      local classID, subClassID = R.ItemMeta(bagItemID)
-      if classID == 3 and subClassID == 11 then return true end
-    end
-  end
-  return false
-end
-
-local function IsCraftingReagent(itemID)
-  if not itemID then return false end
-  local infoFn = C_Item and C_Item.GetItemInfo or GetItemInfo
-  if not infoFn then return false end
-  local ok, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, flag = pcall(infoFn, itemID)
-  return ok and CleanBool(flag) == true
-end
-
--- Returns ammoSubClass (2 = Arrows/Quiver, 3 = Bullets/Ammo Pouch), display label, or nil.
-local function SpecialtyAmmoBag(bag, bagType)
-  if bag == 0 then return nil, nil end
-  local invID = ContainerInvID(bag)
-  if invID and GetInventoryItemID then
-    local bagItemID = CleanNum(GetInventoryItemID("player", invID))
-    if bagItemID then
-      local classID, subClassID = R.ItemMeta(bagItemID)
-      if classID == 11 then
-        if subClassID == 2 then return 2, "Quiver" end
-        if subClassID == 3 then return 3, "Ammo Pouch" end
-      end
-    end
-  end
-  if bagType and bagType ~= 0 then
-    if BitMatches(bagType, 1) then return 2, "Quiver" end
-    if BitMatches(bagType, 2) then return 3, "Ammo Pouch" end
-  end
-  return nil, nil
-end
-
 local SPECIALTY_CONTAINER_LABELS = {
   [1] = "Soul Bag",
   [2] = "Herb Bag",
@@ -308,42 +263,43 @@ local SPECIALTY_CONTAINER_LABELS = {
   [11] = "Reagent Bag",
 }
 
-local function SpecialtyBagLabel(bag, bagType)
-  if bag == 0 then return nil end
-  local ammoSub, ammoLabel = SpecialtyAmmoBag(bag, bagType)
-  if ammoSub then return ammoLabel end
-  if IsReagentBag(bag, bagType) then return "Reagent Bag" end
+local function ClassifyBag(bag, bagType)
+  if bag == 0 then return nil, nil, false, nil end
+  local rb = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
   local invID = ContainerInvID(bag)
+  local classID, subClassID
   if invID and GetInventoryItemID then
     local bagItemID = CleanNum(GetInventoryItemID("player", invID))
     if bagItemID then
-      local classID, subClassID = R.ItemMeta(bagItemID)
-      if classID == 3 and SPECIALTY_CONTAINER_LABELS[subClassID] then
-        return SPECIALTY_CONTAINER_LABELS[subClassID]
-      end
+      classID, subClassID = R.ItemMeta(bagItemID)
     end
   end
-  if bagType and bagType ~= 0 then return "Specialty Bag" end
-  return nil
+  if classID == 11 then
+    if subClassID == 2 then return 2, "Quiver", false, "Quiver" end
+    if subClassID == 3 then return 3, "Ammo Pouch", false, "Ammo Pouch" end
+  end
+  if bagType and bagType ~= 0 then
+    if BitMatches(bagType, 1) then return 2, "Quiver", false, "Quiver" end
+    if BitMatches(bagType, 2) then return 3, "Ammo Pouch", false, "Ammo Pouch" end
+  end
+  if (rb and bag == rb) or (bagType and BitMatches(bagType, 2048)) or (classID == 3 and subClassID == 11) then
+    return nil, nil, true, "Reagent Bag"
+  end
+  if classID == 3 and SPECIALTY_CONTAINER_LABELS[subClassID] then
+    return nil, nil, false, SPECIALTY_CONTAINER_LABELS[subClassID]
+  end
+  if bagType and bagType ~= 0 then
+    return nil, nil, false, "Specialty Bag"
+  end
+  return nil, nil, false, nil
 end
 
-local function AllSpecialtyBagsSummary()
-  local parts = {}
-  local maxBag = MaxBagIndex()
-  for bag = 1, maxBag do
-    local free, bt = FreeBagSlots(bag)
-    local label = SpecialtyBagLabel(bag, bt)
-    if label then
-      local slots = NumBagSlots(bag)
-      if slots > 0 then
-        parts[#parts + 1] = string.format("%s (%d/%d free)", label, free, slots)
-      end
-    end
-  end
-  if #parts > 0 then
-    return table.concat(parts, ", ")
-  end
-  return nil
+local function IsCraftingReagent(itemID)
+  if not itemID then return false end
+  local infoFn = C_Item and C_Item.GetItemInfo or GetItemInfo
+  if not infoFn then return false end
+  local ok, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, flag = pcall(infoFn, itemID)
+  return ok and CleanBool(flag) == true
 end
 
 local function NotifyUI()
@@ -365,51 +321,13 @@ function R:EquippedAmmoType()
   return nil
 end
 
-local function EquippedAmmoBagCapacity(wantedSub, maxStack)
-  if not wantedSub then return nil, 0, 0, nil end
-  maxStack = math.max(1, maxStack or 200)
-  local totalSlots, freeSlots, label = 0, 0, nil
-  local maxBag = MaxBagIndex()
-  for bag = 1, maxBag do
-    local free, bt = FreeBagSlots(bag)
-    local ammoSub, bagLabel = SpecialtyAmmoBag(bag, bt)
-    if ammoSub == wantedSub then
-      label = bagLabel
-      totalSlots = totalSlots + NumBagSlots(bag)
-      freeSlots = freeSlots + free
-    end
-  end
-  if totalSlots > 0 then
-    return totalSlots * maxStack, totalSlots, freeSlots, label
-  end
-  return nil, 0, 0, nil
-end
-
 local function InspectSpecialtyBags(wantedSub, maxStack)
   local parts = {}
   local totalSlots, ammoLabel = 0, nil
   local maxBag = MaxBagIndex()
   for bag = 1, maxBag do
     local free, bt = FreeBagSlots(bag)
-    local aSub, aLabel = SpecialtyAmmoBag(bag, bt)
-    local label = aLabel
-    if not label then
-      if IsReagentBag(bag, bt) then
-        label = "Reagent Bag"
-      else
-        local invID = ContainerInvID(bag)
-        if invID and GetInventoryItemID then
-          local bagItemID = CleanNum(GetInventoryItemID("player", invID))
-          if bagItemID then
-            local classID, subClassID = R.ItemMeta(bagItemID)
-            if classID == 3 and SPECIALTY_CONTAINER_LABELS[subClassID] then
-              label = SPECIALTY_CONTAINER_LABELS[subClassID]
-            end
-          end
-        end
-        if not label and bt and bt ~= 0 then label = "Specialty Bag" end
-      end
-    end
+    local aSub, aLabel, _, label = ClassifyBag(bag, bt)
     local slots = label and NumBagSlots(bag) or 0
     if label and slots > 0 then
       parts[#parts + 1] = string.format("%s (%d/%d free)", label, free, slots)
@@ -547,8 +465,7 @@ local function SnapshotBags()
   local maxBag = MaxBagIndex()
   for bag = 0, maxBag do
     local free, bagType = FreeBagSlots(bag)
-    local ammoSub, ammoBagLabel = SpecialtyAmmoBag(bag, bagType)
-    local isReagent = (not ammoSub) and IsReagentBag(bag, bagType)
+    local ammoSub, ammoBagLabel, isReagent = ClassifyBag(bag, bagType)
     local slots = NumBagSlots(bag)
 
     if ammoSub then
@@ -704,12 +621,12 @@ local function MoveAmmoToSpecialtyBag(itemID, wantedSub, cachedAmmoBags, cachedR
   else
     for bag = 1, maxBag do
       local _, bt = FreeBagSlots(bag)
-      local ammoSub = SpecialtyAmmoBag(bag, bt)
+      local ammoSub, _, isReagent = ClassifyBag(bag, bt)
       if ammoSub == wantedSub then
         isSpec[bag] = true
         skipSource[bag] = true
         dstBags[#dstBags + 1] = bag
-      elseif IsReagentBag(bag, bt) then
+      elseif isReagent then
         skipSource[bag] = true
       end
     end
@@ -1280,7 +1197,8 @@ end
 function R:TestPopup()
   local sub = self:EquippedAmmoType()
   local sampleAmmo = (sub == 3) and "Mithril Gyro-Shot" or "Jagged Arrow"
-  local cap = EquippedAmmoBagCapacity(sub, 200) or 1600
+  local _, cap = InspectSpecialtyBags(sub, 200)
+  cap = cap or 1600
   local sampleHave = math.max(0, cap - 600)
   local sampleBuy = cap - sampleHave
   local ammoCost = math.floor(sampleBuy / 200) * 1500
@@ -1383,16 +1301,17 @@ function R:Debug()
   local on = ns.db and ns.db.restockEnabled and true or false
   local bestOn = ns.db and ns.db.restockBestAmmo ~= false
   local sub, ammoName, weaponName = self:EquippedAmmoType()
-  local cap = EquippedAmmoBagCapacity(sub, 200)
+  local bagSummary, cap = InspectSpecialtyBags(sub, 200)
   ns.Print(string.format("Restock: enabled=%s bestUsable=%s autoTarget=%s merchantOpen=%s retries=%d",
     tostring(on), tostring(bestOn), tostring(cap or 1600), tostring(merchantOpen), retryCount))
   print("  Weapon:", weaponName or "none", "| Supply type:", ammoName or "none", "(sub=" .. tostring(sub) .. ")",
-    "| Specialty bags:", AllSpecialtyBagsSummary() or "none")
+    "| Specialty bags:", bagSummary or "none")
   for bag = 0, MaxBagIndex() do
     local slots = NumBagSlots(bag)
     local free, bt = FreeBagSlots(bag)
     local scanFree = (slots > 0) and ScannedFreeSlots(bag, slots) or 0
-    local kind = bag == 0 and "Backpack" or SpecialtyBagLabel(bag, bt) or "Regular"
+    local _, _, _, bagLabel = ClassifyBag(bag, bt)
+    local kind = bag == 0 and "Backpack" or bagLabel or "Regular"
     print(string.format("  Bag %d: %s (%d/%d free, scanFree=%d, type=%d)", bag, kind, free, slots, scanFree, bt))
   end
   if merchantOpen then
