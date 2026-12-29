@@ -25,9 +25,9 @@ local function Build()
   UI.Note(banner)
 
   banner.iconL = banner:CreateTexture(nil, "OVERLAY")
-  banner.iconL:SetSize(22, 22)
+  banner.iconL:SetSize(26, 26)
   banner.iconR = banner:CreateTexture(nil, "OVERLAY")
-  banner.iconR:SetSize(22, 22)
+  banner.iconR:SetSize(26, 26)
 
   banner.title = UI.Text(banner, 15, "RULE", true, "CENTER")
   banner.title:SetPoint("TOP", 0, -18)
