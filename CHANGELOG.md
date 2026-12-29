@@ -1,3 +1,14 @@
+# Arsenal Forever — 1.4.2 (2026-12-29)
+
+### Fixed
+- **Cast Bar Shift+Drag (`CastBar.lua`):** Forward-declared `eventsOn` so `MODIFIER_STATE_CHANGED` registers reliably for Shift+Drag mid-cast.
+- **Execute Marker Preview (`Execute.lua`):** Fixed repeated `Test` clicks while disabled leaving orphaned skulls on disappeared plates (`testPlate` tracking + `IsForbidden` guard + temporary unit-removed cleanup).
+- **Enemy Immunity Tracker (`Immunity.lua`):** Fixed aura priority inversion where lower-priority readable auras could beat higher-priority timeless/secret auras, reused a scratch table for legacy timeless auras, and restored white countdown color on unlocked previews.
+
+### Changed & Cleaned Up
+- **Scoped Settings (`Core.lua`, `Options.lua`):** Scoped `ns:ApplySettings(scope)` so changing unrelated settings no longer resets Hunter dismissals or rebinds unrelated modules; added `O:RefreshUnlock()` and removed duplicate subtitle setup and legacy Blizzard-canvas Killing Blow checkboxes.
+- **Combat, World, Maps, Items & Nemesis Cleanup:** Reused scratch tables and cached labels across `WorldMap`, `DungeonRenderer`, `GatherData`, `Estimator`, `Restock`, `MountSwap`, and `Hunter`; removed dead code (including unreachable pin-drag scaffolding, empty dungeon stubs, and unused embedded `Nemesis` helpers); aligned `Nemesis` column default sort directions and unquoted multi-word `/nemesis` name parsing; updated help text and `README.md`; upgraded CI to `actions/checkout@v5`.
+
 # Arsenal Forever — 1.4.1 (2026-12-29)
 
 ### Changed
