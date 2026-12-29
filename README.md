@@ -1,13 +1,13 @@
 # Arsenal Forever
 
-**Version:** `1.3.1` (Release)  
+**Version:** `1.4.0` (Release)  
 **Target Client:** World of Warcraft Forever (`Interface: 16001`)  
 **Author:** tanulku  
 **License:** MIT (see [LICENSE](LICENSE))  
 **Support / Donations:** [Buy me a coffee on Ko-fi](https://ko-fi.com/tanulku)  
 **Status:** Release — combines all features of **Range Forever** and **Nemesis Forever** into one standalone addon.
 
-> **Upgrading from standalone addons?** Arsenal Forever uses its own folder and SavedVariables (`ArsenalForeverDB` / `ArsenalForeverCharDB`). If you previously ran `RangeForever` or `NemesisForever`, disable them in the AddOns list to prevent duplicate overlays and alerts (Arsenal Forever will print a reminder on login if either is still loaded).
+> **Upgrading from standalone addons?** Arsenal Forever uses its own folder and SavedVariables (`ArsenalForeverDB` / `ArsenalForeverCharDB`). If you previously ran `RangeForever` or `NemesisForever`, disable them in the AddOns list to prevent duplicate overlays and alerts (Arsenal Forever will print a reminder on login if either is still loaded). If standalone `MapsForever` is also enabled, Arsenal Forever automatically pauses its built-in map, dungeon watcher, and gathering node recorder to prevent duplicates. Optional 9 custom dungeon maps are supported via **Maps Forever Pack**.
 
 ---
 
@@ -22,9 +22,9 @@ Arsenal Forever brings range combat utilities, world gathering helpers, and worl
 - **10-Slot Ready Icon**: Works for all 9 classes (melee, ranged, casters, hybrids, and healers) with curated per-class defaults, dual-purpose spell support (*Holy Shock*, *Dispel Magic*), close-range point-blank AoE checks (*Whirlwind*, *Frost Nova*, *Consecration*, *Psychic Scream*, traps), shapeshift/stance and toggle-cooldown updates, and drag-and-drop for spells or action-bar macros. Displays the first spell usable right now (Slot 1 first). Only listens to `CURSOR_CHANGED` while the panel is visible.
 - **Compact Cast Bar**: Optional cast/channel bar under the counter using the bundled Expressway font and clean textures.
 - **Coordinated Nameplates**: Automatically offsets the nameplate range counter above any active Nemesis rank marker so they never overlap.
-- **Killing Blow Alert**: Banner and optional Northshire Abbey bell on enemy player killing blows (uses readable battleground scoreboard tracking, lifetime stat deltas paired with honourable kills, and secret-safe fallbacks to prevent false NPC triggers).
+- **Killing Blow Alert**: Forever-branded crimson-obsidian banner with rock texture, antique-gold border and divider, Morpheus serif `KILLING BLOW` title flanked by glowing-eye skulls, victim name in antique gold, and optional Northshire Abbey bell on enemy player killing blows (uses readable battleground scoreboard tracking, lifetime stat deltas paired with honourable kills, and secret-safe fallbacks to prevent false NPC triggers).
 - **Enemy Immunity Tracker**: Optional `56 × 56` icon with reverse cooldown swipe and countdown (`10 → 0`, green under 2 s) when a hostile target pops *Divine Shield*, *Divine Protection*, *Ice Block*, *Banish*, *Flask of Petrification*, *Blessing of Protection*, *Limited Invulnerability Potion*, *Grounding Totem*, *Reflectors*, *Free/Living Action Potion*, *Evasion*, *Deterrence*, *Shield Wall*, or *Retaliation* (plus secret-safe `BIG_DEFENSIVE` + `GetAuraDuration` fallback in BGs). Includes a cycling **Test** button.
-- **Low-Health Execute Marker**: Pulsing **Red Skull** overlay above low-HP hostile enemy nameplates (multi-enemy, event-only, secret-safe `C_CurveUtil.CreateCurve()` + `UnitHealthPercent()` piped to `SetAlpha()`, readable fallback). Independent **Players** & **NPCs** checkboxes (both off = disabled, 0% CPU), **HP** threshold (`5%–50%`), live **Height** offset (`−60` to `+100 px`, calibrated `0` baseline), and **Test** preview.
+- **Low-Health Execute Marker**: Pulsing custom `256×256` color-harmonized glowing-eye skull overlay (`Media/skull.tga`, `TRILINEAR` filtering, transparent eye sockets letting the red pulse glow shine through) above low-HP hostile enemy nameplates (multi-enemy, event-only, secret-safe `C_CurveUtil.CreateCurve()` + `UnitHealthPercent()` piped to `SetAlpha()`, readable fallback). Independent **Players** & **NPCs** checkboxes (both off = disabled, 0% CPU), **HP** threshold (`5%–50%`), live **Height** offset (`−60` to `+100 px`, calibrated `0` baseline), and **Test** preview.
 
 ### World — Gathering, Quest Crystal, Mount Swap & Aggro Glow
 - **Floating World Crystal**: Marks herbs, ore veins, chests, containers, and unfinished quest objective objects in front of you — and distant mouseover cursor marks match the same crystal colors (blue: usable, red: skill too low or locked chest, black: profession not learned).
@@ -32,8 +32,13 @@ Arsenal Forever brings range combat utilities, world gathering helpers, and worl
 - **Compound & Quest Tooltip Matching**: Pre-tokenized quest objectives and `QuestObjective` tooltip scanning catch pickable quest items cleanly without frame-by-frame churn.
 - **Mount Trinket Swap**: Automatically swaps selected trinkets on mount and restores your previous trinkets on dismount or when targeting an enemy while mounted. Defers swaps safely during combat, casting, channeling, or looting.
 - **Herb & Mineral Tracking**: Optional automatic switcher (`2–10 s`, default `3 s`) that alternates *Find Herbs* and *Find Minerals* out of combat when both are known (0% CPU when off or missing either skill). Auto-pauses in combat, casting/looting, dead, or while another tracking spell (like *Track Humanoids*) is active. Includes a safe `/click ArsenalForeverTrackBtn` macro fallback if the client requires a keypress.
-- **Standalone World Map Window (`WorldMap.lua`)**: Clean borderless floating map card (`/af map` or **Open Map** under **World**) with smooth rounded corners, a soft 3D drop shadow, and a fade-on-hover header (left-aligned title, player-arrow & back-arrow controls, `-`/`+` opacity, close), completely isolated from Blizzard's `M` map and `Shift+M` battlefield map — drag to move, drag the bottom-right corner grip or use **Width** (`260–960 px`) to resize cleanly, adjust **Opacity** (`30%–100%`, header `-`/`+` or settings stepper), renders discovered exploration overlays, live Battleground objectives (Alliance/Horde ownership, contested & destroyed bunkers/towers/graveyards/nodes with capture countdown tooltips across Alterac Valley, Arathi Basin, and more), BG flags and vehicles/carts, your corpse marker, open-world coordinates, and a rotating player arrow with circular class-colored party/raid dots (`Media/dot.tga`), plus parent-map zoom (Right-click / back arrow) and return-to-zone. Zero CPU while closed.
 - **Aggro Proximity Glow (`Aggro.lua`)**: Optional out-of-combat warning when you approach a hostile NPC's estimated aggro radius: amber when close, pulsing red once inside. Watches your target and visible enemy nameplates (turn on enemy nameplates with `V` for best coverage), skips players, pets and mobs already in combat, and hides instantly in combat. Choose **Vignette**, **Soft Frame**, **Proximity Bar** (movable triangle meter that lights up green → yellow → red as you close in, with mob name and `distance / radius` yards above it), **Vignette + Bar**, or **Soft Frame + Bar**, with **Opacity** (`20%–100%`), a 6-second **Test**, and bar **Reset**. 0% CPU when off.
+
+### Maps — World, Cave & Dungeon Maps & Gathering Nodes
+- **Standalone Floating Map (`WorldMap.lua`, `CaveData.lua`)**: Clean borderless floating map window (`/af map` or **Open Map** under **Maps**) with smooth rounded corners, soft 3D drop shadow, and a fade-on-hover header, completely isolated from Blizzard's `M` map and `Shift+M` battlefield map. Supports drag-to-move, bottom-right grip resize or **Width** (`260–440 px`), **Opacity** (`10%–100%`), discovered exploration overlays, live Battleground objectives/flags/vehicles, corpse marker, open-world coordinates, rotating player arrow with class-colored party/raid dots, parent-map zoom (Right-click / back arrow), and automatic open-world cave, mine, and pre-instance micro-dungeon maps. Opens cleanly in front of `/af` on shared `MEDIUM` strata.
+- **Floor-by-Floor Dungeon & Raid Maps (`DungeonData.lua`, `DungeonRenderer.lua`)**: Classic dungeons, WoW Forever dungeons, and raid maps with numbered boss pins, rare boss pins, entrance/gate floor-jump pins, and automatic defeated-boss tracking (`BOSS_KILL`, `ENCOUNTER_END`, saved lockouts; `Alt+Left-click` toggles manually). Supports the optional **Maps Forever Pack** add-on (9 additional custom dungeon maps) via the **Download Maps Forever Pack** button in **Maps** (`https://www.curseforge.com/wow/addons/maps-forever-pack`).
+- **Gathering Nodes (`GatherData.lua`)**: Event-only Mining & Herbalism node recording (including new WoW Forever nodes, 0% idle CPU), per-node visibility panel (**Nodes**), difficulty cycling (`All` / `Can Gather` / `Skill-Ups`), `Min`/`Max` skill range filters, live stats, and `Alt+Left-click` manual placement.
+- **Coexistence Guard**: If standalone `MapsForever` is also loaded, Arsenal Forever automatically pauses its map, dungeon watcher, and gathering node recorder to avoid duplicates (and dims the **Maps** tab with a status notice).
 
 ### Items — Fast Loot, Item Lock, Vendor Restock & Torch Helper
 - **Fast Loot**: Loots everything from a corpse the moment it opens (hold Shift to view the loot window normally). Only listens to `LOOT_READY` while enabled.
@@ -45,7 +50,7 @@ Arsenal Forever brings range combat utilities, world gathering helpers, and worl
 - **Rivalry Ledger & Hate Meter**: Tracks enemy players who kill you in open-world PvP, calculates hate scores (`0–100`) and ranks (`Stranger` → `Blood Nemesis`), logs encounter history, and supports pinning, muting, notes, manual adjustments, forgiving, and Armory links. The enemy list features clickable **Name**, **Class**, **Level**, and **Hate** column headers synced with the **Sort** dropdown (first click ascending, second click descending, with a crimson direction arrow and subtle hover underline) while keeping rows clean with rank names only.
 - **Top-Right `Ledger | Settings` Switch**: Switch between the two-pane Ledger and Nemesis settings right inside the **Nemesis** tab.
 - **Secret-Safe Death Attribution & Revenge**: Never registers restricted `COMBAT_LOG_EVENT_UNFILTERED` or calls protected `C_DeathRecap` APIs. Uses client-visible target/nameplate evidence with confidence labels and an interactive *"Who killed you?"* prompt when ambiguous; tracks revenge kills via `PARTY_KILL`.
-- **Proximity Alerts & Nameplate Markers**: Announces known rivals when the game creates a nameplate or you target them (never guesses distance to hidden enemies) and places a rank marker above their nameplate.
+- **Proximity Alerts & Nameplate Markers**: Announces known rivals when the game creates a nameplate or you target them (never guesses distance to hidden enemies) and places a rank marker with the transparent Nemesis war-helm icon (`Media/nemesis-helm.tga`, `TRILINEAR` filtering) above their nameplate and in alerts.
 - **Master Enable Toggle**: Disable Nemesis tracking anytime in `/af` → **Nemesis** → **Settings** to unregister all Nemesis game events and hide markers/alerts while keeping your saved ledger browsable.
 
 ### Hunter — Pet Autocast, Keybinds & Dungeon Helper (Hunter-Only Tab)
@@ -76,8 +81,15 @@ Also registered in Blizzard's **AddOn Compartment** menu and **Options → AddOn
 ### Arsenal Forever (`/af`, `/arsenal`, `/arsenalforever`)
 | Command | Description |
 | --- | --- |
-| `/af` | Toggle the unified settings window (`Combat`, `World`, `Items`, `Nemesis`) |
-| `/af map` | Toggle the standalone resizable/translucent World Map window |
+| `/af` | Toggle the unified settings window (`Combat`, `World`, `Maps`, `Items`, `Nemesis`, plus right-aligned `Hunter`) |
+| `/af maps` | Open Arsenal Forever directly to the **Maps** tab |
+| `/af map` | Toggle the standalone resizable/translucent World, Cave & Dungeon Map window |
+| `/af dungeons` | Open the dungeon map browser |
+| `/af gather` (or `/af nodes`) | Print saved gathering node stats and current skills |
+| `/af addnode <mining\|herb> <name> [req]` | Manually save a gathering node at your position |
+| `/af cleargather [all\|zone]` | Clear saved gathering nodes globally or in the current zone |
+| `/af mapreset` | Reset map size (`440 px`), opacity (`100%`), and position |
+| `/af resetkills` | Clear saved defeated-boss checkmarks |
 | `/af nemesis` (or `/af ledger`) | Open Arsenal Forever directly to the embedded **Nemesis** ledger tab |
 | `/af unlock` / `/af lock` | Unlock or lock the range indicator and cast bar for dragging |
 | `/af reset` | Reset indicator and cast bar back to default positions |
@@ -118,7 +130,7 @@ Arsenal Forever is free and open source. If you enjoy using it and would like to
 
 ## Release Information & CurseForge Packaging
 
-- **Channel:** Release (`v1.3.1`)
+- **Channel:** Release (`v1.4.0`)
 - **SavedVariables:** `ArsenalForeverDB` (account-wide, including `ArsenalForeverDB.nemesis`), `ArsenalForeverCharDB` (per character: ready-icon slots, mount trinkets, item locks).
 - **Packaging:** Configured via `.pkgmeta` (`package-as: ArsenalForever`, `manual-changelog: CHANGELOG.md`, ignoring `.github`) and `.github/workflows/release.yml` (`BigWigsMods/packager@v2` triggered on `v*` git tags).
 - **Known Forever `16001` API Limits:** Because WoW Forever ships Midnight-era secret-value rules (`issecretvalue`), `COMBAT_LOG_EVENT_UNFILTERED` and `C_DeathRecap` are never used; enemy identity/target/range reads degrade cleanly when the client hides values in restricted contexts.
@@ -128,6 +140,11 @@ Arsenal Forever is free and open source. If you enjoy using it and would like to
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for full release notes.
+
+### `1.4.0` (2026-12-28) — Maps Tab, Custom Execute Skull, Killing Blow Banner & Nemesis War-Helm
+- **Maps:** Added the dedicated **Maps** tab (`Combat | World | Maps | Items | Nemesis`) with all **Maps Forever** features — cave & mine micro-dungeon maps, floor-by-floor dungeon/raid maps with boss/rare/entrance pins & kill tracking, optional **Maps Forever Pack** support (9 custom dungeons), event-only Mining & Herbalism node recording, **Nodes** visibility panel, skill filters, `/af maps` / `/af dungeons` / `/af gather` / `/af addnode` / `/af cleargather` / `/af mapreset` / `/af resetkills`, automatic coexistence pause with standalone `MapsForever`, evenly spaced controls (no Reset button), and shared `MEDIUM` strata so the map always opens in front of `/af`.
+- **Combat:** Upgraded the **Low-Health Execute Marker** to the custom `256×256` color-harmonized glowing-eye skull (`Media/skull.tga`, `TRILINEAR`) and redesigned the **Killing Blow** banner (`KillingBlow.lua`) in Forever crimson-obsidian and antique-gold styling with flanking glowing-eye skulls.
+- **Nemesis:** Replaced the built-in raid skull in embedded Nemesis rank markers and alerts with the `128×128` transparent Nemesis war-helm (`Media/nemesis-helm.tga`, `TRILINEAR`).
 
 ### `1.3.1` (2026-12-25) — Nemesis Test Alert Fix
 - **Nemesis:** Changed the hardcoded test alert banner `hateScore` (`Nemesis/UI/Alerts.lua`) from `91` to `90` to align with the 5-point Hate Meter increment.

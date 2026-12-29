@@ -1,3 +1,19 @@
+# Arsenal Forever — 1.4.0 (2026-12-28)
+
+### Added
+- **Maps Tab — World, Cave & Dungeon Maps + Gathering Nodes (`WorldMap.lua`, `CaveData.lua`, `DungeonData.lua`, `DungeonRenderer.lua`, `GatherData.lua`, `Options.lua`, `Core.lua`):** Full Maps Forever feature set inside a dedicated **Maps** tab (`Combat | World | Maps | Items | Nemesis` + right-aligned `Hunter`). Adds automatic open-world cave, mine, and pre-instance micro-dungeon maps with a live rotating player arrow; floor-by-floor Classic dungeon, WoW Forever dungeon, and raid maps with numbered boss, rare, and entrance pins, automatic defeated-boss tracking (`BOSS_KILL`, `ENCOUNTER_END`, saved lockouts), and optional **Maps Forever Pack** support (chained non-clobbering hook); event-only Mining & Herbalism node recording, per-node visibility panel (**Nodes**), difficulty cycling (`All` / `Can Gather` / `Skill-Ups`), and `Min`/`Max` skill range filters; new `/af` map commands (`/af maps`, `/af dungeons`, `/af gather`, `/af addnode <mining|herb> <name> [req]`, `/af cleargather [all|zone]`, `/af mapreset`, `/af resetkills`); and automatic zero-CPU coexistence pause if standalone `MapsForever` is also enabled.
+
+### Changed
+- **Low-Health Execute Marker (`Execute.lua`, `Media/skull.tga`, `Options.lua`):** Replaced the built-in raid skull with a custom `256×256` color-harmonized transparent skull featuring open eye sockets (letting the pulsing red glow shine through) and `TRILINEAR` filtering.
+- **Killing Blow Alert Banner (`KillingBlow.lua`):** Redesigned the banner to match the Forever crimson-obsidian palette with rock texture, antique-gold border and divider, Morpheus serif `KILLING BLOW` title flanked by glowing-eye skulls, and victim name in antique gold.
+- **Embedded Nemesis Icons (`Nemesis/UI/Theme.lua`, `Nemesis/UI/Alerts.lua`, `Media/nemesis-helm.tga`):** Replaced the built-in raid skull in embedded Nemesis rank markers and alerts with a `128×128` transparent cutout of the Nemesis war-helm with `TRILINEAR` filtering.
+- **World & Maps Tab Layout (`Options.lua`):** Moved floating map settings out of **World** into the new **Maps** tab with an evenly spaced **Open Map** / **Width** (`260–440 px`) / **Opacity** (`10%–100%`) row (no Reset button; `/af mapreset` remains available) and shifted **Aggro Proximity Glow** cleanly up in **World**.
+
+### Fixed
+- **Map Window Layering (`Options.lua`, `WorldMap.lua`):** Moved `ArsenalForeverOptions` to shared `MEDIUM` strata with `SetToplevel(true)` matching `ArsenalForeverMapWindow`, plus immediate and next-frame `Raise()` on open, so clicking **Open Map** always rises cleanly in front of `/af` while modal dialogs (`Nodes`, `Maps Forever Pack`, node menus) remain above both on `DIALOG` strata.
+
+---
+
 # Arsenal Forever — 1.3.1 (2026-12-25)
 
 ### Fixed
