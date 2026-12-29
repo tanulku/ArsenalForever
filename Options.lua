@@ -1667,6 +1667,11 @@ local function BuildItemsPage(itemsPage, Track, hostFrame)
   local torchKeyBtn = Button(torchSection, "Not bound", 118, nil, 22)
   torchKeyBtn:SetPoint("LEFT", torchKeyLbl, "RIGHT", 6, 0)
   torchKeyBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  torchKeyBtn:EnableKeyboard(false)
+  torchKeyBtn:EnableMouseWheel(false)
+  if torchKeyBtn.SetPropagateKeyboardInput then
+    pcall(torchKeyBtn.SetPropagateKeyboardInput, torchKeyBtn, true)
+  end
   AttachTooltip(torchKeyBtn, "Optional keybind to light Night Watchman's Torch (or use /click ArsenalForeverTorchBtn). Left-click and press a key, mouse button, or Shift+Scroll; Esc cancels; Right-click clears.")
 
   local torchPreview = Button(torchSection, "Preview", 74, function()
@@ -1721,12 +1726,43 @@ local function BuildItemsPage(itemsPage, Track, hostFrame)
     if not torchCapturing then return end
     torchCapturing = false
     pcall(itemsPage.UnregisterEvent, itemsPage, "PLAYER_REGEN_DISABLED")
+    torchKeyBtn:SetScript("OnKeyDown", nil)
+    torchKeyBtn:SetScript("OnMouseWheel", nil)
     torchKeyBtn:EnableKeyboard(false)
     torchKeyBtn:EnableMouseWheel(false)
     if not InCombatLockdown() and torchKeyBtn.SetPropagateKeyboardInput then
       pcall(torchKeyBtn.SetPropagateKeyboardInput, torchKeyBtn, true)
     end
     RefreshTorchSection()
+  end
+
+  local function OnTorchKeyDown(self, key)
+    if not torchCapturing then
+      self:SetScript("OnKeyDown", nil)
+      self:EnableKeyboard(false)
+      if not InCombatLockdown() and self.SetPropagateKeyboardInput then
+        pcall(self.SetPropagateKeyboardInput, self, true)
+      end
+      return
+    end
+    if key == "ESCAPE" then
+      StopTorchCapture()
+      return
+    end
+    if TORCH_IGNORE_KEYS[key] then return end
+    if ns.Torch then ns.Torch:SetBinding(TorchModPrefix() .. key) end
+    StopTorchCapture()
+  end
+
+  local function OnTorchMouseWheel(self, delta)
+    if not torchCapturing then
+      self:SetScript("OnMouseWheel", nil)
+      self:EnableMouseWheel(false)
+      return
+    end
+    local wheel = delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN"
+    if ns.Torch then ns.Torch:SetBinding(TorchModPrefix() .. wheel) end
+    StopTorchCapture()
   end
 
   torchKeyBtn:SetScript("OnClick", function(_, btn)
@@ -1749,6 +1785,8 @@ local function BuildItemsPage(itemsPage, Track, hostFrame)
     end
     torchCapturing = true
     torchKeyBtn:SetText("Press a key...")
+    torchKeyBtn:SetScript("OnKeyDown", OnTorchKeyDown)
+    torchKeyBtn:SetScript("OnMouseWheel", OnTorchMouseWheel)
     torchKeyBtn:EnableKeyboard(true)
     torchKeyBtn:EnableMouseWheel(true)
     if torchKeyBtn.SetPropagateKeyboardInput then
@@ -1757,31 +1795,13 @@ local function BuildItemsPage(itemsPage, Track, hostFrame)
     pcall(itemsPage.RegisterEvent, itemsPage, "PLAYER_REGEN_DISABLED")
   end)
 
-  torchKeyBtn:SetScript("OnMouseDown", function(_, mouseBtn)
+  torchKeyBtn:HookScript("OnMouseDown", function(_, mouseBtn)
     if not torchCapturing then return end
     local mapped = TORCH_MOUSE_MAP[mouseBtn]
     if mapped and ns.Torch then
       ns.Torch:SetBinding(TorchModPrefix() .. mapped)
       StopTorchCapture()
     end
-  end)
-
-  torchKeyBtn:SetScript("OnKeyDown", function(_, key)
-    if not torchCapturing then return end
-    if key == "ESCAPE" then
-      StopTorchCapture()
-      return
-    end
-    if TORCH_IGNORE_KEYS[key] then return end
-    if ns.Torch then ns.Torch:SetBinding(TorchModPrefix() .. key) end
-    StopTorchCapture()
-  end)
-
-  torchKeyBtn:SetScript("OnMouseWheel", function(_, delta)
-    if not torchCapturing then return end
-    local wheel = delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN"
-    if ns.Torch then ns.Torch:SetBinding(TorchModPrefix() .. wheel) end
-    StopTorchCapture()
   end)
 
   torchOn:HookScript("OnClick", RefreshTorchSection)
@@ -2078,12 +2098,45 @@ local function BuildHunterPage(hunterPage, Track, hostFrame)
     local b = activeCapture
     activeCapture = nil
     pcall(hunterPage.UnregisterEvent, hunterPage, "PLAYER_REGEN_DISABLED")
+    b:SetScript("OnKeyDown", nil)
+    b:SetScript("OnMouseWheel", nil)
     b:EnableKeyboard(false)
     b:EnableMouseWheel(false)
     if not InCombatLockdown() and b.SetPropagateKeyboardInput then
       pcall(b.SetPropagateKeyboardInput, b, true)
     end
     b:Refresh()
+  end
+
+  local function OnBindKeyDown(self, key)
+    if activeCapture ~= self then
+      self:SetScript("OnKeyDown", nil)
+      self:EnableKeyboard(false)
+      if not InCombatLockdown() and self.SetPropagateKeyboardInput then
+        pcall(self.SetPropagateKeyboardInput, self, true)
+      end
+      return
+    end
+    if key == "ESCAPE" then
+      StopCapture()
+      return
+    end
+    if IGNORE_KEYS[key] then return end
+    ns.Hunter:SetBinding(self.bindKey, ModPrefix() .. key)
+    StopCapture()
+    RefreshBindUI()
+  end
+
+  local function OnBindMouseWheel(self, delta)
+    if activeCapture ~= self then
+      self:SetScript("OnMouseWheel", nil)
+      self:EnableMouseWheel(false)
+      return
+    end
+    local wheel = delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN"
+    ns.Hunter:SetBinding(self.bindKey, ModPrefix() .. wheel)
+    StopCapture()
+    RefreshBindUI()
   end
 
   local function StartCapture(btn)
@@ -2094,6 +2147,8 @@ local function BuildHunterPage(hunterPage, Track, hostFrame)
     if activeCapture then StopCapture() end
     activeCapture = btn
     btn:SetText("Press a key...")
+    btn:SetScript("OnKeyDown", OnBindKeyDown)
+    btn:SetScript("OnMouseWheel", OnBindMouseWheel)
     btn:EnableKeyboard(true)
     btn:EnableMouseWheel(true)
     if btn.SetPropagateKeyboardInput then
@@ -2125,7 +2180,13 @@ local function BuildHunterPage(hunterPage, Track, hostFrame)
 
     local btn = Button(row, "", 144, nil, 22)
     btn:SetPoint("RIGHT")
+    btn.bindKey = def.key
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    btn:EnableKeyboard(false)
+    btn:EnableMouseWheel(false)
+    if btn.SetPropagateKeyboardInput then
+      pcall(btn.SetPropagateKeyboardInput, btn, true)
+    end
     AttachTooltip(btn, def.tip)
 
     function btn:Refresh()
@@ -2149,7 +2210,7 @@ local function BuildHunterPage(hunterPage, Track, hostFrame)
         end
       end
     end)
-    btn:SetScript("OnMouseDown", function(self, mouseBtn)
+    btn:HookScript("OnMouseDown", function(self, mouseBtn)
       if activeCapture ~= self then return end
       local mapped = MOUSE_MAP[mouseBtn]
       if mapped then
@@ -2157,24 +2218,6 @@ local function BuildHunterPage(hunterPage, Track, hostFrame)
         StopCapture()
         RefreshBindUI()
       end
-    end)
-    btn:SetScript("OnKeyDown", function(self, key)
-      if activeCapture ~= self then return end
-      if key == "ESCAPE" then
-        StopCapture()
-        return
-      end
-      if IGNORE_KEYS[key] then return end
-      ns.Hunter:SetBinding(def.key, ModPrefix() .. key)
-      StopCapture()
-      RefreshBindUI()
-    end)
-    btn:SetScript("OnMouseWheel", function(self, delta)
-      if activeCapture ~= self then return end
-      local wheel = delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN"
-      ns.Hunter:SetBinding(def.key, ModPrefix() .. wheel)
-      StopCapture()
-      RefreshBindUI()
     end)
 
     bindBtns[#bindBtns + 1] = Track(btn)
