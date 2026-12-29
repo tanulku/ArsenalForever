@@ -1,3 +1,13 @@
+# Arsenal Forever — 1.4.3 (2026-12-29)
+
+### Fixed
+- **Gather Data Skill-Band Index Parity (`GatherData.lua`):** Synced compact node storage migration, O(1) deduplication, and incremental band-index inserts with standalone **Maps Forever** and **Spot Forever**.
+
+### Optimized
+- **Combat Modules (`Immunity.lua`, `KillingBlow.lua`, `Execute.lua`, `Range.lua`, `Priority.lua`, `Display.lua`, `Estimator.lua`, `CastBar.lua`):** Coalesced `Immunity` `UNIT_AURA` scans (`0.06 s`) and throttled countdown updates (`0.08 s`), built the `KillingBlow` banner lazily, synced attacker-first `OnPartyKill` and verified `BattlegroundKB` index caching, started/stopped `Execute` glow animations on demand with a `0.08 s` trailing-edge `UNIT_HEALTH` throttle (secret-value safe), generation-stamped `Range` scratch tables, added `SPELL_UPDATE_USABLE`-driven `Pick` caching, added `Estimator` early-exit/re-solve throttling, and throttled `CastBar` `SetValue` to `30 Hz`.
+- **World, Maps & Aggro (`World.lua`, `TrackSwap.lua`, `WorldMap.lua`, `DungeonData.lua`, `GatherData.lua`, `Aggro.lua`):** Cached quest-name/word lookups (`200` cap), gated `TooLow` pruning (`30 s`), moved crystal lit/hold checks to a `0.15 s` ticker (fade-only `OnUpdate`), cancelled `TrackSwap` during combat/death, replaced cave smooth `OnUpdate` with a `0.1 s` ticker, added cave bbox fast path, stopped the map ticker in dungeon view, change-guarded fallback player/group pins, precomputed `d.levelNum`, migrated gather nodes to compact arrays with a `500`/map cap, and moved `Aggro` to a `C_Timer` scan ticker with PvP/Arena gating, static readable-GUID caching, and `0.008` `SetAlpha` delta guards.
+- **Items, Nemesis & Options (`Torch.lua`, `ItemLock.lua`, `Restock.lua`, `Nemesis/*`, `Options.lua`):** Coalesced `Torch` `UNIT_AURA` syncs and cached non-torch item IDs; added a `1.0 s` forced-scan floor and pending fast-return in `ItemLock`; added `ItemMeta` caching, single-pass `StatusText()`, reused `bagState`, and empty-plan visit caching in `Restock`; synced all **Nemesis** sighting-cascade, nameplate-cache, UI search/sort/filter/totals, `DA:Observe`, `plateKeyCounts`, and `FindByName` optimizations; and made `/af` `Options` build tabs lazily and refresh only the active tab.
+
 # Arsenal Forever — 1.4.2 (2026-12-29)
 
 ### Fixed
