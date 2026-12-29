@@ -63,7 +63,7 @@ local SHARED_TEXTURES = {
   EDGE = "Interface\\Tooltips\\UI-Tooltip-Border",
   DIALOG_EDGE = "Interface\\DialogFrame\\UI-DialogBox-Border",
   ROCK = "Interface\\FrameGeneral\\UI-Background-Rock",
-  SKULL = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8",
+  SKULL = "Interface\\AddOns\\ArsenalForever\\Media\\nemesis-skull",
   PIN = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_1",
   SWORDS = "Interface\\WorldStateFrame\\CombatSwords",
   HELMET = "Interface\\AddOns\\ArsenalForever\\Media\\minimap",
@@ -518,7 +518,10 @@ end
 function UI.SetRankIcon(tex, rankKey, pinned)
   local idx = ns.Rankings:Index(rankKey)
   if idx >= ns.Rankings:Index("NEMESIS") then
-    tex:SetTexture(Theme:GetTexture("SKULL"))
+    local path = Theme:GetTexture("SKULL")
+    if not pcall(tex.SetTexture, tex, path, "CLAMP", "CLAMP", "TRILINEAR") then
+      tex:SetTexture(path)
+    end
     tex:SetTexCoord(0, 1, 0, 1)
     tex:Show()
   elseif idx >= ns.Rankings:Index("RIVAL") then

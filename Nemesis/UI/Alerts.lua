@@ -65,7 +65,10 @@ end
 
 local function SetIcon(tex, kind)
   if kind == "SKULL" then
-    tex:SetTexture(Theme:GetTexture("SKULL"))
+    local path = Theme:GetTexture("SKULL")
+    if not pcall(tex.SetTexture, tex, path, "CLAMP", "CLAMP", "TRILINEAR") then
+      tex:SetTexture(path)
+    end
     tex:SetTexCoord(0, 1, 0, 1)
   else
     tex:SetTexture(Theme:GetTexture("SWORDS"))
