@@ -27,6 +27,10 @@ ItemLock.lua
 Restock.lua
 MountSwap.lua
 World.lua
+CaveData.lua
+DungeonData.lua
+GatherData.lua
+DungeonRenderer.lua
 WorldMap.lua
 Torch.lua
 TrackSwap.lua

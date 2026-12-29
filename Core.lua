@@ -8,6 +8,20 @@ local function Print(...)
 end
 ns.Print = Print
 
+-- Shared WoW Forever (16001) secret-value guards
+local issecret = issecretvalue or function() return false end
+ns.IsSecret = issecret
+
+function ns.CleanNum(v)
+  if not issecret(v) and type(v) == "number" then return v end
+  return nil
+end
+
+function ns.CleanStr(v)
+  if not issecret(v) and type(v) == "string" and v ~= "" then return v end
+  return nil
+end
+
 ---------------------------------------------------------------------------
 -- Indicator anchor: the range counter hangs from it (the cast bar has its own spot, CastBar.lua).
 -- Default: just above your character (the camera keeps it at the centre of the screen).
@@ -56,8 +70,20 @@ ns.DEFAULTS = {
   worldSound = false,     -- a ping when the crystal lands on an object
   worldPingAgain = 2,     -- s; the same object pings again only after this long
   worldMapOpen = false,   -- standalone floating World Map window open state (WorldMap.lua)
-  worldMapWidth = 480,    -- standalone World Map width in px (260-960)
-  worldMapAlpha = 1.0,    -- standalone World Map opacity (0.30-1.00)
+  worldMapWidth = 440,    -- standalone World Map width in px (260-440)
+  worldMapAlpha = 1.0,    -- standalone World Map opacity (0.10-1.00)
+  autoSwitchCaves = true,       -- auto-switch to Blizzard cave/mine micro-dungeon maps indoors
+  autoSwitchDungeon = true,     -- switch to matching dungeon map upon entering a dungeon or raid
+  autoOpenDungeon = false,      -- opt-in auto-open floating map on entering a dungeon/raid (0% CPU when off)
+  dungeonShowBosses = true,     -- show numbered boss, rare boss, and entrance markers on dungeon maps
+  dungeonTrackBossKills = true, -- auto-check defeated bosses on BOSS_KILL / ENCOUNTER_END / saved lockouts
+  dungeonPinsUnlocked = false,  -- unlock dungeon boss/rare/entrance pins so they can be dragged
+  gatherShowMining = true,      -- show saved Mining nodes on world & cave maps
+  gatherShowHerbs = true,       -- show saved Herbalism nodes on world & cave maps
+  gatherRecordNodes = true,     -- auto-record nodes when mining or gathering herbs (event-only)
+  gatherSkillFilter = "all",    -- "all" | "gatherable" | "skillup"
+  gatherMinSkill = 0,           -- minimum node skill level shown (0-350)
+  gatherMaxSkill = 350,         -- maximum node skill level shown (0-350)
   torchHelper = false,    -- relight prompt for Night Watchman's Torch when in bags (Torch.lua)
   torchNightOnly = false, -- only show torch prompt at night (20:00-06:00) or indoors
   torchKey = "",          -- optional keybind to light Night Watchman's Torch
@@ -183,7 +209,7 @@ local function RegisterSettings()
   title:SetText("Arsenal Forever")
   local desc = canvas:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   desc:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
-  desc:SetText("Range tools, world helpers, and PvP Nemesis ledger for WoW Forever.")
+  desc:SetText("Range tools, world helpers, World, Cave & Dungeon Maps, and PvP Nemesis ledger for WoW Forever.")
 
   local open = CreateFrame("Button", nil, canvas, "UIPanelButtonTemplate")
   open:SetSize(230, 24)
@@ -201,6 +227,15 @@ local function RegisterSettings()
   ledger:SetScript("OnClick", function()
     if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
     if ns.Nemesis and ns.Nemesis.Main then ns.Nemesis.Main:Show() end
+  end)
+
+  local mapBtn = CreateFrame("Button", nil, canvas, "UIPanelButtonTemplate")
+  mapBtn:SetSize(120, 24)
+  mapBtn:SetPoint("LEFT", ledger, "RIGHT", 8, 0)
+  mapBtn:SetText("Toggle Map")
+  mapBtn:SetScript("OnClick", function()
+    if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
+    if ns.WorldMap then ns.WorldMap:Toggle() end
   end)
 
   local kill = CreateFrame("CheckButton", nil, canvas, "UICheckButtonTemplate")
@@ -245,6 +280,18 @@ end
 ---------------------------------------------------------------------------
 -- Legacy standalone addon check
 ---------------------------------------------------------------------------
+local function IsAddonLoadedByName(name, globalRef)
+  if globalRef ~= nil then return true end
+  if C_AddOns and C_AddOns.IsAddOnLoaded then
+    local ok, loaded = pcall(C_AddOns.IsAddOnLoaded, name)
+    if ok and loaded then return true end
+  elseif IsAddOnLoaded then
+    local ok, loaded = pcall(IsAddOnLoaded, name)
+    if ok and loaded then return true end
+  end
+  return false
+end
+
 local function WarnLegacyAddons()
   local loaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
   if not loaded then return end
@@ -283,6 +330,11 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2)
       for k, v in pairs(ns.DEFAULTS) do
         if ns.db[k] == nil then ns.db[k] = v end
       end
+      if type(ns.db.pinOverrides) ~= "table" then ns.db.pinOverrides = {} end
+      if type(ns.db.gatherHiddenNodes) ~= "table" then ns.db.gatherHiddenNodes = {} end
+      if type(ns.db.worldMapWidth) == "number" and ns.db.worldMapWidth > 440 then
+        ns.db.worldMapWidth = 440
+      end
       if ns.db.icon ~= "off" then ns.db.icon = "longest" end
       if type(ns.db.killSound) ~= "boolean" then ns.db.killSound = true end
       if not ns.db.execOffsetCalibrated then
@@ -303,10 +355,15 @@ frame:SetScript("OnEvent", function(_, event, arg, arg2)
     frame:RegisterEvent("PLAYER_REGEN_DISABLED")
     frame:RegisterEvent("PLAYER_REGEN_ENABLED")
     if ns.Nemesis then ns.Nemesis:Login() end
+    ns.mapsActive = IsAddonLoadedByName("MapsForever", _G.MapsForever)
+    ns.mapPaused = ns.mapsActive and true or false
     pcall(RegisterSettings)
     ns.Display:Refresh()
     ns:ApplySettings()
     WarnLegacyAddons()
+    if ns.mapsActive then
+      Print("Maps Forever is also enabled. Pausing Arsenal Forever's map, dungeon watcher, and gathering node recorder to avoid duplicates — disable standalone Maps Forever to use Arsenal Forever's built-in Maps tab.")
+    end
   elseif event == "PLAYER_TARGET_CHANGED" then
     ns.Display:Refresh()
   elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
@@ -338,7 +395,8 @@ SLASH_ARSENALFOREVER1 = "/af"
 SLASH_ARSENALFOREVER2 = "/arsenal"
 SLASH_ARSENALFOREVER3 = "/arsenalforever"
 SlashCmdList.ARSENALFOREVER = function(msg)
-  msg = strtrim(msg or ""):lower()
+  local rawMsg = strtrim(msg or "")
+  msg = rawMsg:lower()
   if msg == "list" then
     List()
   elseif msg == "unlock" then
@@ -359,8 +417,32 @@ SlashCmdList.ARSENALFOREVER = function(msg)
     if ns.Aggro then ns.Aggro:Debug() end
   elseif msg == "worlddebug" then
     ns.World:Debug()
+  elseif msg == "maps" then
+    ns.Options:Show("maps")
   elseif msg == "map" or msg == "worldmap" then
     if ns.WorldMap then ns.WorldMap:Toggle() end
+  elseif msg == "dungeons" or msg == "dungeon" or msg == "browse" then
+    if ns.WorldMap then ns.WorldMap:OpenDungeonPicker() end
+  elseif msg == "mapreset" then
+    if ns.WorldMap then ns.WorldMap:Reset() end
+  elseif msg == "resetkills" or msg == "clearkills" then
+    if ns.WorldMap and ns.WorldMap.ResetBossKills then ns.WorldMap:ResetBossKills() end
+  elseif msg == "gather" or msg == "nodes" then
+    if ns.WorldMap and ns.WorldMap.PrintGatherStats then ns.WorldMap:PrintGatherStats() end
+  elseif msg:match("^addnode") then
+    local kind, rest = rawMsg:match("^[Aa][Dd][Dd][Nn][Oo][Dd][Ee]%s+(%S+)%s+(.+)$")
+    local name, reqStr = rest, nil
+    if rest then
+      local nPart, rPart = rest:match("^(.+)%s+(%d+)$")
+      if nPart and rPart then name, reqStr = nPart, rPart end
+    end
+    if ns.WorldMap and ns.WorldMap.AddGatherNodeAtPlayer then
+      ns.WorldMap:AddGatherNodeAtPlayer(kind, name, reqStr)
+    end
+  elseif msg == "cleargather" or msg == "cleargather all" then
+    if ns.WorldMap and ns.WorldMap.ClearGatherNodes then ns.WorldMap:ClearGatherNodes(false) end
+  elseif msg == "cleargather zone" then
+    if ns.WorldMap and ns.WorldMap.ClearGatherNodes then ns.WorldMap:ClearGatherNodes(true) end
   elseif msg == "mapdebug" then
     if ns.WorldMap then ns.WorldMap:Debug() end
   elseif msg == "torchdebug" then
@@ -382,8 +464,9 @@ SlashCmdList.ARSENALFOREVER = function(msg)
   elseif msg == "" or msg == "settings" or msg == "options" then
     ns.Options:Toggle()
   else
-    Print("range tools, world helpers, and PvP Nemesis ledger.")
-    print("  /af - settings   /af map - toggle standalone World Map   /af nemesis - open Nemesis Ledger   /af unlock / lock / reset - move indicator")
+    Print("range tools, world helpers, maps, and PvP Nemesis ledger.")
+    print("  /af - settings   /af maps - Maps tab   /af map - toggle World/Cave/Dungeon Map   /af dungeons - browse dungeons   /af nemesis - open Nemesis Ledger")
+    print("  /af unlock / lock / reset - move indicator   /af gather - node stats   /af addnode <mining|herb> <name> [req]   /af mapreset - reset map   /af resetkills - clear boss kills")
     print("  /af list - every range check for your target   /af kbdebug - killing blow trace   /af immunedebug - immunity tracker info   /af executedebug - execute marker info   /af aggrodebug - aggro glow info   /af worlddebug - world crystal trace   /af mapdebug - world map info   /af trackdebug - tracking switcher info   /af restockdebug - vendor restock info   /af lockdebug - item lock info   /af hunterdebug - Hunter pet info")
     print("  /nemesis (or /nf) - Nemesis commands (add, target, nearby, list, settings, debug)")
   end

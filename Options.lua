@@ -1,5 +1,5 @@
 -- ArsenalForever - Unified settings window (/af, minimap Left-click, Options > AddOns > Arsenal Forever)
--- Sleek dark-stone tab bar: Combat | World | Items | Nemesis (with top-right Ledger | Settings switch).
+-- Sleek dark-stone tab bar: Combat | World | Maps | Items | Nemesis (with top-right Ledger | Settings switch).
 
 local ADDON, ns = ...
 
@@ -32,29 +32,38 @@ local CHROME_LAYOUTS = { "ButtonFrameTemplateNoPortrait", "PortraitFrameTemplate
 local PARCHMENT_ATLASES = { "QuestBG-Parchment", "QuestDetailsBackgrounds", "Professions-Recipe-Background" }
 
 local TAB_DEFS = {
-  { label = "Combat", w = 124 },
-  { label = "World", w = 114 },
-  { label = "Items", w = 114 },
-  { label = "Nemesis", w = 124 },
+  { label = "Combat", w = 108 },
+  { label = "World", w = 96 },
+  { label = "Maps", w = 96 },
+  { label = "Items", w = 96 },
+  { label = "Nemesis", w = 112 },
 }
+
+local NEMESIS_TAB = 5
 
 local TAB_KEYS = {
   general = 1,
   combat = 1,
   world = 2,
-  items = 3,
-  extra = 3,
-  restock = 3,
-  worldmap = 2,
-  nemesis = 4,
-  ledger = 4,
-  nemesissettings = 4,
-  ["nemesis settings"] = 4,
+  maps = 3,
+  map = 3,
+  worldmap = 3,
+  dungeon = 3,
+  dungeons = 3,
+  gather = 3,
+  nodes = 3,
+  items = 4,
+  extra = 4,
+  restock = 4,
+  nemesis = NEMESIS_TAB,
+  ledger = NEMESIS_TAB,
+  nemesissettings = NEMESIS_TAB,
+  ["nemesis settings"] = NEMESIS_TAB,
 }
 
 local HAS_HUNTER = ns.Hunter and ns.Hunter:IsHunter() or false
 if HAS_HUNTER then
-  TAB_DEFS[#TAB_DEFS + 1] = { label = "Hunter", w = 112, align = "RIGHT" }
+  TAB_DEFS[#TAB_DEFS + 1] = { label = "Hunter", w = 108, align = "RIGHT" }
   TAB_KEYS.hunter = #TAB_DEFS
   TAB_KEYS.pet = #TAB_DEFS
 end
@@ -770,10 +779,443 @@ local function WantsNemesisSettings(tabKey)
 end
 
 local function IsNemesisKey(tabKey)
-  if type(tabKey) == "number" then return tabKey == 4 end
+  if type(tabKey) == "number" then return tabKey == NEMESIS_TAB end
   if type(tabKey) ~= "string" then return false end
   local k = tabKey:lower()
   return k == "nemesis" or k == "ledger"
+end
+
+---------------------------------------------------------------------------
+-- Nodes panel, Maps Forever Pack popup & Maps tab (kept outside Build()
+-- to stay well under Lua 5.1's 200-local limit per function)
+---------------------------------------------------------------------------
+local nodesFrame
+local NODE_ROW_H = 22
+local NODE_ROWS = 18
+
+local function NodeTypeShown(name)
+  local h = ns.db and ns.db.gatherHiddenNodes
+  return not (type(h) == "table" and h[name])
+end
+
+local function BuildNodeColumn(parent, title, nodeType, x)
+  local head = Heading(parent, title, x, -16, 252)
+  local scroll = CreateFrame("ScrollFrame", nil, parent, "FauxScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -10)
+  scroll:SetSize(227, NODE_ROWS * NODE_ROW_H)
+  local col = { nodeType = nodeType, scroll = scroll, rows = {}, items = {} }
+  for i = 1, NODE_ROWS do
+    local row = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    row:SetSize(24, 24)
+    row:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, -((i - 1) * NODE_ROW_H))
+    row.label = Text(row, 12, C.INK)
+    row.label:SetPoint("LEFT", row, "RIGHT", 2, 0)
+    row:SetScript("OnClick", function(self)
+      if not self.nodeName or not ns.db then return end
+      if type(ns.db.gatherHiddenNodes) ~= "table" then ns.db.gatherHiddenNodes = {} end
+      if self:GetChecked() then
+        ns.db.gatherHiddenNodes[self.nodeName] = nil
+      else
+        ns.db.gatherHiddenNodes[self.nodeName] = true
+      end
+      ns:ApplySettings()
+    end)
+    col.rows[i] = row
+  end
+  function col:Refresh()
+    self.items = {}
+    if ns.GatherData and ns.GatherData.NODES then
+      for _, n in ipairs(ns.GatherData.NODES) do
+        if n.type == self.nodeType then self.items[#self.items + 1] = n end
+      end
+    end
+    FauxScrollFrame_Update(self.scroll, #self.items, NODE_ROWS, NODE_ROW_H)
+    local offset = FauxScrollFrame_GetOffset(self.scroll)
+    for i, row in ipairs(self.rows) do
+      local item = self.items[offset + i]
+      if item then
+        row.nodeName = item.name
+        row.label:SetText(item.name)
+        row:SetChecked(NodeTypeShown(item.name))
+        row:Show()
+      else
+        row.nodeName = nil
+        row:Hide()
+      end
+    end
+  end
+  scroll:SetScript("OnVerticalScroll", function(self, offset)
+    FauxScrollFrame_OnVerticalScroll(self, offset, NODE_ROW_H, function() col:Refresh() end)
+  end)
+  return col
+end
+
+local function BuildNodesPanel()
+  local f = CreateFrame("Frame", "ArsenalForeverNodes", UIParent, "BackdropTemplate")
+  f:SetSize(600, 560)
+  f:SetPoint("CENTER", 0, 30)
+  f:SetFrameStrata("DIALOG")
+  f:SetToplevel(true)
+  f:SetClampedToScreen(true)
+  f:SetMovable(true)
+  f:EnableMouse(true)
+  f:RegisterForDrag("LeftButton")
+  f:SetScript("OnDragStart", f.StartMoving)
+  f:SetScript("OnDragStop", f.StopMovingOrSizing)
+  tinsert(UISpecialFrames, "ArsenalForeverNodes")
+  Window(f)
+  local inset = f.inset
+
+  local header = Section(f)
+  header:SetPoint("TOPLEFT", inset.side, -inset.top)
+  header:SetPoint("TOPRIGHT", -inset.side, -inset.top)
+  header:SetHeight(58)
+
+  local logo = header:CreateTexture(nil, "ARTWORK")
+  logo:SetTexture("Interface\\AddOns\\ArsenalForever\\Media\\minimap")
+  logo:SetSize(44, 44)
+  logo:SetPoint("LEFT", 10, 0)
+
+  local title = Text(header, 22, C.LIGHT_TITLE, true)
+  title:SetPoint("TOPLEFT", logo, "TOPRIGHT", 10, -4)
+  title:SetText("NODES")
+
+  local sub = Text(header, 11, C.LIGHT_TEXT)
+  sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 1, -3)
+  sub:SetText("Uncheck a node type to hide it on the map. Everything is shown by default.")
+
+  local page = Page(f)
+  page:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -6)
+  page:SetPoint("BOTTOMRIGHT", -inset.side, inset.bottom)
+
+  local miningCol = BuildNodeColumn(page, "Mining", "mining", 20)
+  local herbCol = BuildNodeColumn(page, "Herbalism", "herb", 316)
+  f:SetScript("OnShow", function()
+    miningCol:Refresh()
+    herbCol:Refresh()
+  end)
+  f:Hide()
+  return f
+end
+
+function O:ToggleNodesPanel()
+  if not nodesFrame then nodesFrame = BuildNodesPanel() end
+  if nodesFrame:IsShown() then nodesFrame:Hide() else nodesFrame:Show() end
+end
+
+local MAP_PACK_URL = "https://www.curseforge.com/wow/addons/maps-forever-pack"
+local packFrame
+
+local function BuildMapPackPopup()
+  local f = CreateFrame("Frame", "ArsenalForeverMapPack", UIParent, "BackdropTemplate")
+  f:SetSize(520, 216)
+  f:SetPoint("CENTER", 0, 60)
+  f:SetFrameStrata("DIALOG")
+  f:SetToplevel(true)
+  f:SetClampedToScreen(true)
+  f:SetMovable(true)
+  f:EnableMouse(true)
+  f:RegisterForDrag("LeftButton")
+  f:SetScript("OnDragStart", f.StartMoving)
+  f:SetScript("OnDragStop", f.StopMovingOrSizing)
+  tinsert(UISpecialFrames, "ArsenalForeverMapPack")
+  Window(f)
+  local inset = f.inset
+
+  local page = Page(f)
+  page:SetPoint("TOPLEFT", inset.side, -inset.top)
+  page:SetPoint("BOTTOMRIGHT", -inset.side, inset.bottom)
+
+  local head = Heading(page, "Maps Forever Pack", 20, -16, 300)
+  local info = Text(page, 12, C.INK)
+  info:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -12)
+  info:SetWidth(460)
+  info:SetHeight(48)
+  info:SetText("9 additional custom-map dungeons (8 Forever dungeons and Zul'Farrak) live in the separate Maps Forever Pack add-on — they only appear when the pack is installed. Get it on CurseForge and install it alongside Arsenal Forever (or Maps Forever).")
+
+  local box = CreateFrame("EditBox", nil, page, "InputBoxTemplate")
+  box:SetSize(460, 24)
+  box:SetPoint("TOPLEFT", info, "BOTTOMLEFT", 0, -12)
+  box:SetAutoFocus(false)
+  box:SetText(MAP_PACK_URL)
+  box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  box:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+
+  local hint = Text(page, 11, C.INK_MUTED)
+  hint:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -8)
+  hint:SetText("Click the link and press Ctrl+C to copy it, then paste it into your browser.")
+
+  f:SetScript("OnShow", function()
+    box:SetText(MAP_PACK_URL)
+    box:SetFocus()
+    box:HighlightText()
+  end)
+  f:Hide()
+  return f
+end
+
+function O:ToggleMapPackPopup()
+  if not packFrame then packFrame = BuildMapPackPopup() end
+  if packFrame:IsShown() then packFrame:Hide() else packFrame:Show() end
+end
+
+local function BuildMapsPage(mapsPage, Track)
+  local h = Heading(mapsPage, "World & Cave Map", 18, -14, 682)
+
+  local mapToggleBtn = Button(mapsPage, "Open Map", 144, function()
+    if ns.WorldMap then ns.WorldMap:Toggle() end
+  end)
+  mapToggleBtn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -12)
+  function mapToggleBtn:Refresh()
+    local open = ns.WorldMap and ns.WorldMap:IsOpen()
+    self:SetText(open and "Close Map" or "Open Map")
+  end
+  AttachTooltip(mapToggleBtn, "Open or close Arsenal Forever's floating map window (leaves Blizzard's M map untouched). Also /af map.")
+  Track(mapToggleBtn)
+
+  local mapSize = CreateFrame("Frame", nil, mapsPage)
+  mapSize:SetSize(142, 22)
+  mapSize:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 227, -12)
+  mapSize:EnableMouse(true)
+  local mapSizeLbl = Text(mapSize, 12, C.INK)
+  mapSizeLbl:SetPoint("LEFT")
+  mapSizeLbl:SetText("Width")
+  local mapSizePlus = Button(mapSize, "+", 24)
+  mapSizePlus:SetPoint("RIGHT")
+  local mapSizeVal = Text(mapSize, 12, C.INK, false, "CENTER")
+  mapSizeVal:SetWidth(46)
+  mapSizeVal:SetPoint("RIGHT", mapSizePlus, "LEFT", -4, 0)
+  local mapSizeMinus = Button(mapSize, "-", 24)
+  mapSizeMinus:SetPoint("RIGHT", mapSizeVal, "LEFT", -4, 0)
+  function mapSize:Refresh()
+    local w = (ns.db and tonumber(ns.db.worldMapWidth)) or 440
+    mapSizeVal:SetText(math.floor(w + 0.5) .. "px")
+  end
+  local function BumpMapWidth(d)
+    local cur = (ns.db and tonumber(ns.db.worldMapWidth)) or 440
+    if ns.WorldMap then ns.WorldMap:SetWidth(cur + d) end
+  end
+  mapSizeMinus:SetScript("OnClick", function() BumpMapWidth(-40) end)
+  mapSizePlus:SetScript("OnClick", function() BumpMapWidth(40) end)
+  AttachTooltip(mapSize, "Floating map width (260-440 px). You can also drag the gold bottom-right corner grip.")
+  Track(mapSize)
+
+  local mapAlpha = CreateFrame("Frame", nil, mapsPage)
+  mapAlpha:SetSize(148, 22)
+  mapAlpha:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 454, -12)
+  mapAlpha:EnableMouse(true)
+  local mapAlphaLbl = Text(mapAlpha, 12, C.INK)
+  mapAlphaLbl:SetPoint("LEFT")
+  mapAlphaLbl:SetText("Opacity")
+  local mapAlphaPlus = Button(mapAlpha, "+", 24)
+  mapAlphaPlus:SetPoint("RIGHT")
+  local mapAlphaVal = Text(mapAlpha, 12, C.INK, false, "CENTER")
+  mapAlphaVal:SetWidth(42)
+  mapAlphaVal:SetPoint("RIGHT", mapAlphaPlus, "LEFT", -4, 0)
+  local mapAlphaMinus = Button(mapAlpha, "-", 24)
+  mapAlphaMinus:SetPoint("RIGHT", mapAlphaVal, "LEFT", -4, 0)
+  function mapAlpha:Refresh()
+    local pct = math.floor(((ns.db and tonumber(ns.db.worldMapAlpha)) or 1.0) * 100 + 0.5)
+    mapAlphaVal:SetText(pct .. "%")
+  end
+  local function BumpMapAlpha(d)
+    local cur = math.floor(((ns.db and tonumber(ns.db.worldMapAlpha)) or 1.0) * 100 + 0.5)
+    if ns.WorldMap then ns.WorldMap:SetAlphaPct(cur + d) end
+  end
+  mapAlphaMinus:SetScript("OnClick", function() BumpMapAlpha(-5) end)
+  mapAlphaPlus:SetScript("OnClick", function() BumpMapAlpha(5) end)
+  AttachTooltip(mapAlpha, "Floating map opacity (10%-100%, in 5% steps). Also adjustable with - / + in the hover header.")
+  Track(mapAlpha)
+
+  local autoCaves = Track(Check(mapsPage, "Auto-switch to open-world cave & mine maps", "autoSwitchCaves",
+    "When you walk inside a Classic cave, mine, or pre-instance approach (Deadmines exterior, Fargodeep Mine, Wailing Caverns exterior, Blackrock Mountain, etc.), show its native floor map with a live rotating player arrow."))
+  autoCaves:SetPoint("TOPLEFT", mapToggleBtn, "BOTTOMLEFT", -2, -10)
+
+  -- Gathering Nodes
+  h = Heading(mapsPage, "Gathering Nodes", 18, -124, 682)
+
+  local showMining = Track(Check(mapsPage, "Show Mining", "gatherShowMining",
+    "Show saved Mining nodes on the World Map and Cave & Mine maps."))
+  showMining:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -12)
+
+  local showHerbs = Track(Check(mapsPage, "Show Herbalism", "gatherShowHerbs",
+    "Show saved Herbalism nodes on the World Map and Cave & Mine maps."))
+  showHerbs:SetPoint("LEFT", showMining, "LEFT", 170, 0)
+
+  local recordNodes = Track(Check(mapsPage, "Auto-record when gathering", "gatherRecordNodes",
+    "Automatically saves Mining and Herb nodes (including brand-new WoW Forever nodes) when you gather them. Uses event-only tracking (0% idle CPU)."))
+  recordNodes:SetPoint("LEFT", showMining, "LEFT", 344, 0)
+
+  local FILTER_MODES = { "all", "gatherable", "skillup" }
+  local FILTER_LABELS = {
+    all = "Skill: All",
+    gatherable = "Skill: Can Gather",
+    skillup = "Skill: Skill-Ups",
+  }
+  local skillFilterBtn = Button(mapsPage, "Skill: All", 144, function()
+    local cur = (ns.db and ns.db.gatherSkillFilter) or "all"
+    local nextMode = FILTER_MODES[1]
+    for i, m in ipairs(FILTER_MODES) do
+      if m == cur then
+        nextMode = FILTER_MODES[(i % #FILTER_MODES) + 1]
+        break
+      end
+    end
+    Set("gatherSkillFilter", nextMode)
+    if frame and frame:IsShown() then
+      for _, c in ipairs(frame.controls) do c:Refresh() end
+    end
+  end)
+  skillFilterBtn:SetPoint("TOPLEFT", showMining, "BOTTOMLEFT", 170, -8)
+  function skillFilterBtn:Refresh()
+    local cur = (ns.db and ns.db.gatherSkillFilter) or "all"
+    self:SetText(FILTER_LABELS[cur] or "Skill: All")
+  end
+  AttachTooltip(skillFilterBtn, "Cycle difficulty filter: All shows every node, Can Gather hides Red (too high), Skill-Ups hides Red and Grey.")
+  Track(skillFilterBtn)
+
+  local rangeBox = CreateFrame("Frame", nil, mapsPage)
+  rangeBox:SetSize(300, 22)
+  rangeBox:SetPoint("TOPLEFT", showMining, "BOTTOMLEFT", 344, -8)
+
+  local minLbl = Text(rangeBox, 12, C.INK)
+  minLbl:SetPoint("LEFT", 0, 0)
+  minLbl:SetText("Min")
+
+  local minInput = CreateFrame("EditBox", nil, rangeBox, "InputBoxTemplate")
+  minInput:SetSize(44, 20)
+  minInput:SetPoint("LEFT", minLbl, "RIGHT", 10, 0)
+  minInput:SetAutoFocus(false)
+  minInput:SetNumeric(true)
+  minInput:SetMaxLetters(3)
+  minInput:SetJustifyH("CENTER")
+  AttachTooltip(minInput, "Minimum required skill level (0-350). Press Enter or click outside to apply.")
+
+  local rangeDash = Text(rangeBox, 12, C.INK_MUTED, false, "CENTER")
+  rangeDash:SetWidth(14)
+  rangeDash:SetPoint("LEFT", minInput, "RIGHT", 4, 0)
+  rangeDash:SetText("-")
+
+  local maxLbl = Text(rangeBox, 12, C.INK)
+  maxLbl:SetPoint("LEFT", rangeDash, "RIGHT", 4, 0)
+  maxLbl:SetText("Max")
+
+  local maxInput = CreateFrame("EditBox", nil, rangeBox, "InputBoxTemplate")
+  maxInput:SetSize(44, 20)
+  maxInput:SetPoint("LEFT", maxLbl, "RIGHT", 10, 0)
+  maxInput:SetAutoFocus(false)
+  maxInput:SetNumeric(true)
+  maxInput:SetMaxLetters(3)
+  maxInput:SetJustifyH("CENTER")
+  AttachTooltip(maxInput, "Maximum required skill level (0-350). Press Enter or click outside to apply.")
+
+  local function RefreshSkillInputs()
+    local lo = math.floor(((ns.db and tonumber(ns.db.gatherMinSkill)) or 0) + 0.5)
+    local hi = math.floor(((ns.db and tonumber(ns.db.gatherMaxSkill)) or 350) + 0.5)
+    minInput:SetText(tostring(lo))
+    maxInput:SetText(tostring(hi))
+  end
+
+  local function CommitSkillRange()
+    local lo = tonumber(minInput:GetText() or "") or 0
+    local hi = tonumber(maxInput:GetText() or "") or 350
+    lo = math.max(0, math.min(350, math.floor(lo + 0.5)))
+    hi = math.max(0, math.min(350, math.floor(hi + 0.5)))
+    if lo > hi then lo, hi = hi, lo end
+    local changed = false
+    if ns.db then
+      if ns.db.gatherMinSkill ~= lo or ns.db.gatherMaxSkill ~= hi then
+        ns.db.gatherMinSkill = lo
+        ns.db.gatherMaxSkill = hi
+        changed = true
+      end
+    end
+    RefreshSkillInputs()
+    if changed then ns:ApplySettings() end
+  end
+
+  minInput:SetScript("OnEnterPressed", function(self) CommitSkillRange(); self:ClearFocus() end)
+  minInput:SetScript("OnEscapePressed", function(self) RefreshSkillInputs(); self:ClearFocus() end)
+  minInput:SetScript("OnEditFocusLost", CommitSkillRange)
+  maxInput:SetScript("OnEnterPressed", function(self) CommitSkillRange(); self:ClearFocus() end)
+  maxInput:SetScript("OnEscapePressed", function(self) RefreshSkillInputs(); self:ClearFocus() end)
+  maxInput:SetScript("OnEditFocusLost", CommitSkillRange)
+
+  function rangeBox:Refresh()
+    local isAll = ((ns.db and ns.db.gatherSkillFilter) or "all") == "all"
+    rangeBox:SetShown(isAll)
+    if isAll then
+      RefreshSkillInputs()
+    else
+      minInput:ClearFocus()
+      maxInput:ClearFocus()
+    end
+  end
+  Track(rangeBox)
+
+  local nodesBtn = Button(mapsPage, "Nodes", 144, function() O:ToggleNodesPanel() end)
+  nodesBtn:SetPoint("TOPLEFT", showMining, "BOTTOMLEFT", 0, -8)
+  AttachTooltip(nodesBtn, "Choose which Mining and Herbalism node types appear on the map.")
+  function nodesBtn:Refresh() end
+  Track(nodesBtn)
+
+  local gatherStats = Text(mapsPage, 11, C.INK_MUTED)
+  gatherStats:SetPoint("TOPLEFT", nodesBtn, "BOTTOMLEFT", 2, -14)
+  gatherStats:SetWidth(682)
+  gatherStats:SetWordWrap(false)
+  function gatherStats:Refresh()
+    if ns.GatherData then
+      local st = ns.GatherData:GetStats()
+      local sk = ns.GatherData:GetPlayerSkills()
+      self:SetText(string.format(
+        "Saved: %d nodes (%d mining, %d herbs)  |  Skills: Mining %s, Herbs %s",
+        st.total, st.mining, st.herb,
+        sk.mining and tostring(sk.mining) or "none",
+        sk.herb and tostring(sk.herb) or "none"
+      ))
+    else
+      self:SetText("Gathering database unavailable.")
+    end
+  end
+  Track(gatherStats)
+
+  -- Dungeon Maps
+  h = Heading(mapsPage, "Dungeon Maps", 18, -264, 682)
+
+  local autoSwitch = Track(Check(mapsPage, "Auto-switch to dungeon map inside instances", "autoSwitchDungeon",
+    "When you enter a Classic dungeon, WoW Forever dungeon, or live raid, automatically show its matching floor layout while the map window is open."))
+  autoSwitch:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -12)
+
+  local autoOpen = Track(Check(mapsPage, "Auto-open map on entering a dungeon/raid", "autoOpenDungeon",
+    "Opt-in watcher that opens the floating map automatically when you zone into a dungeon or raid. Off by default (0% CPU watcher when unchecked)."))
+  autoOpen:SetPoint("LEFT", autoSwitch, "LEFT", 344, 0)
+
+  local showBosses = Track(Check(mapsPage, "Show boss, rare & entrance markers", "dungeonShowBosses",
+    "Display numbered boss pins (red/gold), rare boss pins (silver), and entrance/gate pins (click to jump floors). Alt+Left-click any boss pin to toggle defeated."))
+  showBosses:SetPoint("TOPLEFT", autoSwitch, "BOTTOMLEFT", 0, -6)
+
+  local trackKills = Track(Check(mapsPage, "Auto-check defeated bosses", "dungeonTrackBossKills",
+    "Automatically mark bosses defeated via BOSS_KILL, ENCOUNTER_END, and saved instance lockouts."))
+  trackKills:SetPoint("LEFT", showBosses, "LEFT", 344, 0)
+
+  local packBtn = Button(mapsPage, "Download Maps Forever Pack", 300, function() O:ToggleMapPackPopup() end)
+  packBtn:SetPoint("TOPLEFT", showBosses, "BOTTOMLEFT", 0, -8)
+  AttachTooltip(packBtn, "Show the CurseForge link for the Maps Forever Pack.")
+  function packBtn:Refresh() end
+  Track(packBtn)
+
+  local mapTip = Text(mapsPage, 11, C.INK_MUTED)
+  mapTip:SetPoint("TOPLEFT", packBtn, "BOTTOMLEFT", 2, -12)
+  mapTip:SetWidth(682)
+  mapTip:SetSpacing(2)
+  mapTip:SetText("Leaves Blizzard's M map untouched (/af map, /af dungeons). Drag to move, corner grip to resize, Right-click to zoom out, Alt+Click to add a node.")
+
+  return function()
+    mapToggleBtn:Refresh()
+    mapSize:Refresh()
+    mapAlpha:Refresh()
+    gatherStats:Refresh()
+  end
 end
 
 ---------------------------------------------------------------------------
@@ -783,7 +1225,9 @@ local function Build()
   frame = CreateFrame("Frame", "ArsenalForeverOptions", UIParent, "BackdropTemplate")
   frame:SetSize(740, 640)
   frame:SetPoint("CENTER", 0, 20)
-  frame:SetFrameStrata("DIALOG")
+  -- Same strata as ArsenalForeverMapWindow (MEDIUM) with SetToplevel(true) so
+  -- whichever window is opened or clicked last rises cleanly to the front.
+  frame:SetFrameStrata("MEDIUM")
   frame:SetToplevel(true)
   frame:SetClampedToScreen(true)
   frame:SetMovable(true)
@@ -814,7 +1258,7 @@ local function Build()
   sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
   sub:SetText("Combat HUD, world tools, items, and PvP rivalries.")
 
-  -- Sleek dark-stone tab bar: Combat | World | Items | Nemesis
+  -- Sleek dark-stone tab bar: Combat | World | Maps | Items | Nemesis
   local tabBar = Section(frame, C.TAB_BAR)
   tabBar:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
   tabBar:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, -4)
@@ -836,6 +1280,10 @@ local function Build()
   local mini = Track(LightCheck(header, "Minimap button", "minimapButton",
     "The Arsenal Forever button on the minimap. Hidden, open settings with /af or the ledger with /nemesis."))
   mini:SetPoint("RIGHT", header, "RIGHT", -114, 0)
+  sub:SetPoint("RIGHT", mini, "LEFT", -12, 0)
+  sub:SetWordWrap(false)
+  sub:SetText("Combat HUD, world tools, maps, items, and PvP rivalries.")
+  frame.subtitle = sub
 
   -------------------------------------------------------------------------
   -- Tab 1: Combat
@@ -1022,7 +1470,7 @@ local function Build()
   execLock:SetPoint("TOPLEFT", execHeight, "BOTTOMLEFT", -4, -6)
 
   -------------------------------------------------------------------------
-  -- Tab 2: World (World crystal + Tracking + Mount swap + Map + Aggro Glow)
+  -- Tab 2: World (World crystal + Tracking + Mount swap + Aggro Glow)
   -------------------------------------------------------------------------
   local worldPage = NewPage()
 
@@ -1082,95 +1530,8 @@ local function Build()
   local lower = Track(TrinketSlot(worldPage, 14, "Lower trinket slot"))
   lower:SetPoint("LEFT", upper, "LEFT", 340, 0)
 
-  h = Heading(worldPage, "Standalone World Map", 18, -348, 682)
-  local mapToggleBtn = Button(worldPage, "Open Map", 96, function()
-    if ns.WorldMap then ns.WorldMap:Toggle() end
-  end)
-  mapToggleBtn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -6)
-  function mapToggleBtn:Refresh()
-    local open = ns.WorldMap and ns.WorldMap:IsOpen()
-    self:SetText(open and "Close Map" or "Open Map")
-  end
-  AttachTooltip(mapToggleBtn, "Open or close Arsenal Forever's own floating World Map window (leaves Blizzard's M map untouched). Also available via /af map.")
-  Track(mapToggleBtn)
-
-  local mapSize = CreateFrame("Frame", nil, worldPage)
-  mapSize:SetSize(156, 24)
-  mapSize:SetPoint("LEFT", mapToggleBtn, "RIGHT", 20, 0)
-  mapSize:EnableMouse(true)
-  local mapSizeLbl = Text(mapSize, 12, C.INK)
-  mapSizeLbl:SetPoint("LEFT")
-  mapSizeLbl:SetText("Width")
-  local mapSizePlus = Button(mapSize, "+", 24)
-  mapSizePlus:SetPoint("RIGHT")
-  local mapSizeVal = Text(mapSize, 12, C.INK, false, "CENTER")
-  mapSizeVal:SetWidth(52)
-  mapSizeVal:SetPoint("RIGHT", mapSizePlus, "LEFT", -4, 0)
-  local mapSizeMinus = Button(mapSize, "-", 24)
-  mapSizeMinus:SetPoint("RIGHT", mapSizeVal, "LEFT", -4, 0)
-  function mapSize:Refresh()
-    local w = (ns.db and tonumber(ns.db.worldMapWidth)) or 480
-    mapSizeVal:SetText(math.floor(w + 0.5) .. "px")
-  end
-  local function BumpMapWidth(d)
-    local cur = (ns.db and tonumber(ns.db.worldMapWidth)) or 480
-    if ns.WorldMap then ns.WorldMap:SetWidth(cur + d) end
-  end
-  mapSizeMinus:SetScript("OnClick", function() BumpMapWidth(-40) end)
-  mapSizePlus:SetScript("OnClick", function() BumpMapWidth(40) end)
-  AttachTooltip(mapSize, "Standalone World Map width (260–960 px). You can also drag the gold bottom-right corner grip on the map window.")
-  Track(mapSize)
-
-  local mapAlpha = CreateFrame("Frame", nil, worldPage)
-  mapAlpha:SetSize(166, 24)
-  mapAlpha:SetPoint("LEFT", mapSize, "RIGHT", 20, 0)
-  mapAlpha:EnableMouse(true)
-  local mapAlphaLbl = Text(mapAlpha, 12, C.INK)
-  mapAlphaLbl:SetPoint("LEFT")
-  mapAlphaLbl:SetText("Opacity")
-  local mapAlphaPlus = Button(mapAlpha, "+", 24)
-  mapAlphaPlus:SetPoint("RIGHT")
-  local mapAlphaVal = Text(mapAlpha, 12, C.INK, false, "CENTER")
-  mapAlphaVal:SetWidth(46)
-  mapAlphaVal:SetPoint("RIGHT", mapAlphaPlus, "LEFT", -4, 0)
-  local mapAlphaMinus = Button(mapAlpha, "-", 24)
-  mapAlphaMinus:SetPoint("RIGHT", mapAlphaVal, "LEFT", -4, 0)
-  function mapAlpha:Refresh()
-    local pct = math.floor(((ns.db and tonumber(ns.db.worldMapAlpha)) or 1.0) * 100 + 0.5)
-    mapAlphaVal:SetText(pct .. "%")
-  end
-  local function BumpMapAlpha(d)
-    local cur = math.floor(((ns.db and tonumber(ns.db.worldMapAlpha)) or 1.0) * 100 + 0.5)
-    if ns.WorldMap then ns.WorldMap:SetAlphaPct(cur + d) end
-  end
-  mapAlphaMinus:SetScript("OnClick", function() BumpMapAlpha(-5) end)
-  mapAlphaPlus:SetScript("OnClick", function() BumpMapAlpha(5) end)
-  AttachTooltip(mapAlpha, "Standalone World Map opacity (30%–100%, in 5% steps). Also adjustable with - / + in the map window's header.")
-  Track(mapAlpha)
-
-  local mapReset = Button(worldPage, "Reset", 66, function()
-    if ns.WorldMap then ns.WorldMap:Reset() end
-  end)
-  mapReset:SetPoint("LEFT", mapAlpha, "RIGHT", 20, 0)
-  AttachTooltip(mapReset, "Reset standalone World Map size (480 px), opacity (100%), and position.")
-
-  local mapNote = Text(worldPage, 11, C.INK_MUTED)
-  mapNote:SetPoint("TOPLEFT", mapToggleBtn, "BOTTOMLEFT", 2, -4)
-  mapNote:SetWidth(676)
-  mapNote:SetText("Leaves Blizzard's M map untouched (/af map). Drag to move, corner grip to resize, Right-click to zoom out.")
-
-  if ns.WorldMap then
-    ns.WorldMap.OnStateChanged = function()
-      if frame and frame:IsShown() then
-        mapToggleBtn:Refresh()
-        mapSize:Refresh()
-        mapAlpha:Refresh()
-      end
-    end
-  end
-
   -- Aggro Proximity Glow (Aggro.lua)
-  h = Heading(worldPage, "Aggro Proximity Glow", 18, -428, 682)
+  h = Heading(worldPage, "Aggro Proximity Glow", 18, -348, 682)
   local aggroOn = Track(Check(worldPage, "Aggro warning", "aggroGlow",
     "Out-of-combat warning when approaching a hostile NPC's estimated aggro radius (amber approaching, pulsing red inside). Checks your target and visible enemy nameplates; hides immediately in combat. 0% CPU when off."))
   aggroOn:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
@@ -1261,7 +1622,20 @@ local function Build()
   AttachTooltip(aggroStyle, "Choose how the out-of-combat aggro warning appears: Vignette, Soft Frame, Proximity Bar, Vignette + Bar, or Soft Frame + Bar. Updates live during Test.")
 
   -------------------------------------------------------------------------
-  -- Tab 3: Items (Fast loot + Item lock + Vendor restock + conditional Torch)
+  -- Tab 3: Maps (World & Cave Map + Gathering Nodes + Dungeon Maps)
+  -------------------------------------------------------------------------
+  local mapsPage = NewPage()
+  local refreshMapState = BuildMapsPage(mapsPage, Track)
+  if ns.WorldMap then
+    ns.WorldMap.OnStateChanged = function()
+      if frame and frame:IsShown() then
+        refreshMapState()
+      end
+    end
+  end
+
+  -------------------------------------------------------------------------
+  -- Tab 4: Items (Fast loot + Item lock + Vendor restock + conditional Torch)
   -------------------------------------------------------------------------
   local itemsPage = NewPage()
 
@@ -1502,13 +1876,13 @@ local function Build()
   end
 
   -------------------------------------------------------------------------
-  -- Tab 4: Nemesis (top-right Ledger | Settings pill + Nemesis Settings)
+  -- Tab 5: Nemesis (top-right Ledger | Settings pill + Nemesis Settings)
   -------------------------------------------------------------------------
   local nemTab = CreateFrame("Frame", nil, frame)
   nemTab:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, -4)
   nemTab:SetPoint("BOTTOMRIGHT", -inset.side, inset.bottom)
   nemTab:Hide()
-  pages[4] = nemTab
+  pages[NEMESIS_TAB] = nemTab
 
   local nemLedgerSlot = CreateFrame("Frame", nil, nemTab)
   nemLedgerSlot:SetAllPoints()
@@ -1688,7 +2062,7 @@ local function Build()
   end
 
   -------------------------------------------------------------------------
-  -- Tab 5 (Hunter-only): Smart Pet Autocast, Pet Keybinds & Dungeon Helper
+  -- Tab 6 (Hunter-only): Smart Pet Autocast, Pet Keybinds & Dungeon Helper
   -------------------------------------------------------------------------
   if HAS_HUNTER then
     local hunterPage = NewPage()
@@ -1953,7 +2327,7 @@ local function Build()
     local isRight = def.align == "RIGHT"
     local showSep = isRight and (lastRight ~= nil) or (not isRight and lastLeft ~= nil)
     local b = SleekTab(tabBar, def.label, def.w, function()
-      if i == 4 and setNemView then setNemView("ledger") end
+      if i == NEMESIS_TAB and setNemView then setNemView("ledger") end
       selectTab(i)
     end, showSep)
     if isRight then
@@ -1986,6 +2360,16 @@ local function Build()
   selectTab(currentTab)
 
   frame:SetScript("OnShow", function()
+    if frame.subtitle then
+      if ns.mapsActive then
+        frame.subtitle:SetText("Map features paused while Maps Forever is enabled.")
+        frame.subtitle:SetTextColor(C.GOLD[1], C.GOLD[2], C.GOLD[3])
+      else
+        frame.subtitle:SetText("Combat HUD, world tools, maps, items, and PvP rivalries.")
+        frame.subtitle:SetTextColor(C.LIGHT_TEXT[1], C.LIGHT_TEXT[2], C.LIGHT_TEXT[3])
+      end
+    end
+    mapsPage:SetAlpha(ns.mapsActive and 0.65 or 1)
     unlock:SetText(ns:IsUnlocked() and "Lock indicator" or "Unlock to move")
     for _, c in ipairs(frame.controls) do c:Refresh() end
     SyncNemesisAlpha()
@@ -2021,7 +2405,7 @@ end
 
 function O:Toggle(tabKey)
   local targetTab = tabKey ~= nil and ResolveTab(tabKey) or nil
-  local sameView = targetTab ~= 4
+  local sameView = targetTab ~= NEMESIS_TAB
     or (WantsNemesisSettings(tabKey) and nemView == "settings")
     or (not WantsNemesisSettings(tabKey) and nemView == "ledger")
   if frame and frame:IsShown() and (tabKey == nil or (targetTab == currentTab and sameView)) then
