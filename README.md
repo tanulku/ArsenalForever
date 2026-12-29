@@ -1,6 +1,6 @@
 # Arsenal Forever
 
-**Version:** `1.4.0` (Release)  
+**Version:** `1.4.1` (Release)  
 **Target Client:** World of Warcraft Forever (`Interface: 16001`)  
 **Author:** tanulku  
 **License:** MIT (see [LICENSE](LICENSE))  
@@ -22,7 +22,7 @@ Arsenal Forever brings range combat utilities, world gathering helpers, and worl
 - **10-Slot Ready Icon**: Works for all 9 classes (melee, ranged, casters, hybrids, and healers) with curated per-class defaults, dual-purpose spell support (*Holy Shock*, *Dispel Magic*), close-range point-blank AoE checks (*Whirlwind*, *Frost Nova*, *Consecration*, *Psychic Scream*, traps), shapeshift/stance and toggle-cooldown updates, and drag-and-drop for spells or action-bar macros. Displays the first spell usable right now (Slot 1 first). Only listens to `CURSOR_CHANGED` while the panel is visible.
 - **Compact Cast Bar**: Optional cast/channel bar under the counter using the bundled Expressway font and clean textures.
 - **Coordinated Nameplates**: Automatically offsets the nameplate range counter above any active Nemesis rank marker so they never overlap.
-- **Killing Blow Alert**: Forever-branded crimson-obsidian banner with rock texture, antique-gold border and divider, Morpheus serif `KILLING BLOW` title flanked by glowing-eye skulls, victim name in antique gold, and optional Northshire Abbey bell on enemy player killing blows (uses readable battleground scoreboard tracking, lifetime stat deltas paired with honourable kills, and secret-safe fallbacks to prevent false NPC triggers).
+- **Killing Blow Alert**: Nemesis-matched aged-parchment banner with crimson `UI-DialogBox-Border`, Morpheus serif `KILLING BLOW!` title flanked by crimson-backed glowing-eye skulls, dark-ink victim name, and optional Northshire Abbey bell on enemy player killing blows (uses readable battleground scoreboard tracking, lifetime stat deltas paired with honourable kills, and secret-safe fallbacks to prevent false NPC triggers).
 - **Enemy Immunity Tracker**: Optional `56 × 56` icon with reverse cooldown swipe and countdown (`10 → 0`, green under 2 s) when a hostile target pops *Divine Shield*, *Divine Protection*, *Ice Block*, *Banish*, *Flask of Petrification*, *Blessing of Protection*, *Limited Invulnerability Potion*, *Grounding Totem*, *Reflectors*, *Free/Living Action Potion*, *Evasion*, *Deterrence*, *Shield Wall*, or *Retaliation* (plus secret-safe `BIG_DEFENSIVE` + `GetAuraDuration` fallback in BGs). Includes a cycling **Test** button.
 - **Low-Health Execute Marker**: Pulsing custom `256×256` color-harmonized glowing-eye skull overlay (`Media/skull.tga`, `TRILINEAR` filtering, transparent eye sockets letting the red pulse glow shine through) above low-HP hostile enemy nameplates (multi-enemy, event-only, secret-safe `C_CurveUtil.CreateCurve()` + `UnitHealthPercent()` piped to `SetAlpha()`, readable fallback). Independent **Players** & **NPCs** checkboxes (both off = disabled, 0% CPU), **HP** threshold (`5%–50%`), live **Height** offset (`−60` to `+100 px`, calibrated `0` baseline), and **Test** preview.
 
@@ -38,7 +38,7 @@ Arsenal Forever brings range combat utilities, world gathering helpers, and worl
 - **Standalone Floating Map (`WorldMap.lua`, `CaveData.lua`)**: Clean borderless floating map window (`/af map` or **Open Map** under **Maps**) with smooth rounded corners, soft 3D drop shadow, and a fade-on-hover header, completely isolated from Blizzard's `M` map and `Shift+M` battlefield map. Supports drag-to-move, bottom-right grip resize or **Width** (`260–440 px`), **Opacity** (`10%–100%`), discovered exploration overlays, live Battleground objectives/flags/vehicles, corpse marker, open-world coordinates, rotating player arrow with class-colored party/raid dots, parent-map zoom (Right-click / back arrow), and automatic open-world cave, mine, and pre-instance micro-dungeon maps. Opens cleanly in front of `/af` on shared `MEDIUM` strata.
 - **Floor-by-Floor Dungeon & Raid Maps (`DungeonData.lua`, `DungeonRenderer.lua`)**: Classic dungeons, WoW Forever dungeons, and raid maps with numbered boss pins, rare boss pins, entrance/gate floor-jump pins, and automatic defeated-boss tracking (`BOSS_KILL`, `ENCOUNTER_END`, saved lockouts; `Alt+Left-click` toggles manually). Supports the optional **Maps Forever Pack** add-on (9 additional custom dungeon maps) via the **Download Maps Forever Pack** button in **Maps** (`https://www.curseforge.com/wow/addons/maps-forever-pack`).
 - **Gathering Nodes (`GatherData.lua`)**: Event-only Mining & Herbalism node recording (including new WoW Forever nodes, 0% idle CPU), per-node visibility panel (**Nodes**), difficulty cycling (`All` / `Can Gather` / `Skill-Ups`), `Min`/`Max` skill range filters, live stats, and `Alt+Left-click` manual placement.
-- **Coexistence Guard**: If standalone `MapsForever` is also loaded, Arsenal Forever automatically pauses its map, dungeon watcher, and gathering node recorder to avoid duplicates (and dims the **Maps** tab with a status notice).
+- **Coexistence Guard**: If standalone `MapsForever` is also loaded, Arsenal Forever automatically pauses its map, dungeon watcher, and gathering node recorder to avoid duplicates (keeping the **Maps** tab readable at full opacity with a gold status notice in the header).
 
 ### Items — Fast Loot, Item Lock, Vendor Restock & Torch Helper
 - **Fast Loot**: Loots everything from a corpse the moment it opens (hold Shift to view the loot window normally). Only listens to `LOOT_READY` while enabled.
@@ -130,7 +130,7 @@ Arsenal Forever is free and open source. If you enjoy using it and would like to
 
 ## Release Information & CurseForge Packaging
 
-- **Channel:** Release (`v1.4.0`)
+- **Channel:** Release (`v1.4.1`)
 - **SavedVariables:** `ArsenalForeverDB` (account-wide, including `ArsenalForeverDB.nemesis`), `ArsenalForeverCharDB` (per character: ready-icon slots, mount trinkets, item locks).
 - **Packaging:** Configured via `.pkgmeta` (`package-as: ArsenalForever`, `manual-changelog: CHANGELOG.md`, ignoring `.github`) and `.github/workflows/release.yml` (`BigWigsMods/packager@v2` triggered on `v*` git tags).
 - **Known Forever `16001` API Limits:** Because WoW Forever ships Midnight-era secret-value rules (`issecretvalue`), `COMBAT_LOG_EVENT_UNFILTERED` and `C_DeathRecap` are never used; enemy identity/target/range reads degrade cleanly when the client hides values in restricted contexts.
@@ -140,6 +140,11 @@ Arsenal Forever is free and open source. If you enjoy using it and would like to
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for full release notes.
+
+### `1.4.1` (2026-12-29) — Performance, Hardening & Unified Killing Blow Banner
+- **UI:** Matched the **Killing Blow** banner background and border (`KillingBlow.lua`) to the Nemesis aged-parchment popup with a crimson dialog border, and kept the paused **Maps** tab at full opacity with the gold header status notice.
+- **Performance & Hardening:** Resolved closed-bag `ItemLock` scan storms, added idle `Aggro` `OnUpdate` sleep & friendly-plate filtering, lazy `Torch` state driver, `Loot` debounce, combat/secret/forbidden-plate guards across combat, world, maps, and embedded **Nemesis**, and split `Options` `Build()` well below Lua's 200-local limit.
+- **Fixed:** Detached `OnKeyDown`/`OnMouseWheel` on **Items** and **Hunter** tab keybind buttons at idle so keystrokes register normally; fixed single-Esc MapPack popup and smooth map resizing.
 
 ### `1.4.0` (2026-12-28) — Maps Tab, Custom Execute Skull, Killing Blow Banner & Nemesis War-Helm
 - **Maps:** Added the dedicated **Maps** tab (`Combat | World | Maps | Items | Nemesis`) with all **Maps Forever** features — cave & mine micro-dungeon maps, floor-by-floor dungeon/raid maps with boss/rare/entrance pins & kill tracking, optional **Maps Forever Pack** support (9 custom dungeons), event-only Mining & Herbalism node recording, **Nodes** visibility panel, skill filters, `/af maps` / `/af dungeons` / `/af gather` / `/af addnode` / `/af cleargather` / `/af mapreset` / `/af resetkills`, automatic coexistence pause with standalone `MapsForever`, evenly spaced controls (no Reset button), and shared `MEDIUM` strata so the map always opens in front of `/af`.

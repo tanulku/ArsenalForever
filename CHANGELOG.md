@@ -1,3 +1,18 @@
+# Arsenal Forever — 1.4.1 (2026-12-29)
+
+### Changed
+- **Killing Blow Alert Banner (`KillingBlow.lua`):** Matched the background and border to the Nemesis Forever alert popup with an aged-parchment fill (`QuestBG-Parchment` + darkened edges), crimson `UI-DialogBox-Border`, dark-ink victim name, crimson divider, and normal-blend crimson backing behind the flanking glowing-eye skulls so nothing washes out on parchment.
+- **Paused Settings Opacity (`Options.lua`):** Removed whole-page `0.65` dimming on the **Maps** tab when standalone `MapsForever` is enabled (the gold paused status notice in the header stays intact).
+
+### Performance & Hardening
+- **Items & World (`ItemLock.lua`, `Aggro.lua`, `Torch.lua`, `Loot.lua`, `WorldMap.lua`, `GatherData.lua`, `World.lua`, `TrackSwap.lua`):** Eliminated closed-bag frame-enumeration storms in `ItemLock` (with `IsForbidden` and weak-key tables), added idle `OnUpdate` sleep and friendly-plate filtering in `Aggro`, switched `Torch` to a lazy state driver and slot cache, debounced `Loot`, and hardened `WorldMap`/`GatherData` caches and secret-value guards.
+- **Combat (`Display.lua`, `Range.lua`, `CastBar.lua`, `Priority.lua`, `Immunity.lua`, `Execute.lua`, `Hunter.lua`):** Ported caches, scaling guards, font fallbacks, forbidden-plate checks, and secret-value guards across combat modules.
+- **Options & Nemesis (`Options.lua`, `Nemesis/*`):** Split `Options` `Build()` well below Lua's 200-local limit, guarded `HideUIPanel`/`SetCVar` during combat lockdown, cleaned up `Minimap` drag `OnHide`, tightened embedded `Nemesis` forbidden-plate/disabled-marker guards, alert text widths/clamping, and `Database`/`Core` caches.
+
+### Fixed
+- **Keybind Capture (`Options.lua`):** Kept `OnKeyDown`/`OnMouseWheel` detached at idle on **Items** and **Hunter** tab keybind buttons so typing and movement keys are never swallowed.
+- **Map & Popup Polish (`Options.lua`, `WorldMap.lua`):** Fixed single-Esc closing on the Maps Forever Pack popup and smooth map resizing.
+
 # Arsenal Forever — 1.4.0 (2026-12-28)
 
 ### Added
