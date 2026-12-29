@@ -8,45 +8,101 @@ ns.KillingBlow = KB
 
 local HOLD, FADE = 1.5, 1.0
 local ABBEY_BELL = 7256
--- The look of DaylightUI's shells: a translucent dark gray gradient background, a dark border,
--- and a faint highlight along the top and bottom edges.
-local FONT = "Interface\\AddOns\\ArsenalForever\\Media\\fonts\\ExpresswayFree.ttf"
-local SHELL_BORDER = { 0.024, 0.024, 0.027, 1 }
-local BG_GRAD = { lo = { 0.110, 0.110, 0.118, 0.85 }, hi = { 0.040, 0.040, 0.045, 0.85 } }
+-- Matches Arsenal Forever's window chrome: dark stone & crimson body, antique-gold
+-- border, crimson accent rules, Morpheus serif title, and the harmonized skull emblem.
+local SERIF = "Fonts\\MORPHEUS.TTF"
+local SANS = "Fonts\\FRIZQT__.TTF"
+local SKULL_TEX = "Interface\\AddOns\\ArsenalForever\\Media\\skull"
+local GLOW_TEX = "Interface\\AddOns\\ArsenalForever\\Media\\glow"
+local BORDER_GOLD = { 0.86, 0.70, 0.30, 0.95 }
+local RULE_CRIMSON = { 0.75, 0.16, 0.13, 0.85 }
+local SECTION_BG = { 0.13, 0.05, 0.05, 0.94 }
+local BOTTOM_BG = { 0.06, 0.04, 0.04, 0.96 }
+local TITLE_COLOR = { 0.95, 0.24, 0.18 }
+local VICTIM_COLOR = { 0.91, 0.77, 0.36 }
 
 local banner = CreateFrame("Frame", "ArsenalForeverKillingBlow", UIParent, "BackdropTemplate")
-banner:SetSize(300, 60)
+banner:SetSize(340, 74)
 banner:SetPoint("TOP", UIParent, "CENTER", 0, -160)
 banner:SetFrameStrata("FULLSCREEN_DIALOG")
 banner:SetFrameLevel(100)
-banner:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
-banner:SetBackdropBorderColor(unpack(SHELL_BORDER))
+banner:SetBackdrop({
+  edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+  edgeSize = 14,
+  insets = { left = 3, right = 3, top = 3, bottom = 3 },
+})
+banner:SetBackdropBorderColor(unpack(BORDER_GOLD))
 banner:Hide()
 
-local bg = banner:CreateTexture(nil, "BACKGROUND")
-bg:SetPoint("TOPLEFT", 1, -1)
-bg:SetPoint("BOTTOMRIGHT", -1, 1)
+local bg = banner:CreateTexture(nil, "BACKGROUND", nil, -2)
+bg:SetPoint("TOPLEFT", 3, -3)
+bg:SetPoint("BOTTOMRIGHT", -3, 3)
 bg:SetColorTexture(1, 1, 1, 1)
-bg:SetGradient("HORIZONTAL", CreateColor(unpack(BG_GRAD.lo)), CreateColor(unpack(BG_GRAD.hi)))
+if not pcall(bg.SetGradient, bg, "VERTICAL", CreateColor(unpack(BOTTOM_BG)), CreateColor(unpack(SECTION_BG))) then
+  bg:SetColorTexture(unpack(SECTION_BG))
+end
 
-for _, side in ipairs({ "TOP", "BOTTOM" }) do
-  local line = banner:CreateTexture(nil, "BORDER")
-  line:SetColorTexture(1, 1, 1, 0.06)
-  line:SetHeight(1)
-  line:SetPoint(side .. "LEFT", 1, side == "TOP" and -1 or 1)
-  line:SetPoint(side .. "RIGHT", -1, side == "TOP" and -1 or 1)
+local rock = banner:CreateTexture(nil, "BACKGROUND", nil, -1)
+rock:SetPoint("TOPLEFT", 3, -3)
+rock:SetPoint("BOTTOMRIGHT", -3, 3)
+rock:SetTexture("Interface\\FrameGeneral\\UI-Background-Rock", "REPEAT", "REPEAT")
+rock:SetHorizTile(true)
+rock:SetVertTile(true)
+rock:SetVertexColor(0.45, 0.26, 0.24, 0.32)
+
+local topRule = banner:CreateTexture(nil, "ARTWORK")
+topRule:SetColorTexture(unpack(RULE_CRIMSON))
+topRule:SetHeight(2)
+topRule:SetPoint("TOPLEFT", 4, -4)
+topRule:SetPoint("TOPRIGHT", -4, -4)
+
+local botRule = banner:CreateTexture(nil, "ARTWORK")
+botRule:SetColorTexture(unpack(BORDER_GOLD))
+botRule:SetHeight(1)
+botRule:SetAlpha(0.55)
+botRule:SetPoint("BOTTOMLEFT", 4, 4)
+botRule:SetPoint("BOTTOMRIGHT", -4, 4)
+
+local function MakeFlankSkull(anchor, relAnchor, xOff)
+  local glow = banner:CreateTexture(nil, "ARTWORK", nil, 0)
+  glow:SetTexture(GLOW_TEX)
+  glow:SetBlendMode("ADD")
+  glow:SetVertexColor(1.0, 0.14, 0.08, 0.85)
+  glow:SetSize(48, 48)
+  local skull = banner:CreateTexture(nil, "OVERLAY")
+  if not pcall(skull.SetTexture, skull, SKULL_TEX, "CLAMP", "CLAMP", "TRILINEAR") then
+    skull:SetTexture(SKULL_TEX)
+  end
+  if skull.SetSnapToPixelGrid then skull:SetSnapToPixelGrid(false) end
+  skull:SetSize(30, 30)
+  skull:SetPoint(anchor, banner.title, relAnchor, xOff, -1)
+  glow:SetPoint("CENTER", skull, "CENTER", 0, 0)
+  return skull
 end
 
 banner.title = banner:CreateFontString(nil, "OVERLAY")
-banner.title:SetFont(FONT, 20, "OUTLINE")
-banner.title:SetPoint("BOTTOM", banner, "CENTER", 0, -1)
-banner.title:SetTextColor(1, 0.2, 0.15)
-banner.title:SetText("Killing Blow!")
+banner.title:SetFont(SERIF, 22, "")
+banner.title:SetShadowColor(0, 0, 0, 0.9)
+banner.title:SetShadowOffset(1, -1)
+banner.title:SetPoint("TOP", banner, "TOP", 0, -14)
+banner.title:SetTextColor(unpack(TITLE_COLOR))
+banner.title:SetText("KILLING BLOW!")
+
+banner.skullL = MakeFlankSkull("RIGHT", "LEFT", -10)
+banner.skullR = MakeFlankSkull("LEFT", "RIGHT", 10)
+
+local divider = banner:CreateTexture(nil, "ARTWORK")
+divider:SetColorTexture(BORDER_GOLD[1], BORDER_GOLD[2], BORDER_GOLD[3], 0.35)
+divider:SetHeight(1)
+divider:SetWidth(180)
+divider:SetPoint("TOP", banner.title, "BOTTOM", 0, -4)
 
 banner.victim = banner:CreateFontString(nil, "OVERLAY")
-banner.victim:SetFont(FONT, 14, "OUTLINE")
-banner.victim:SetPoint("TOP", banner, "CENTER", 0, -5)
-banner.victim:SetTextColor(1, 0.85, 0.4)
+banner.victim:SetFont(SANS, 14, "")
+banner.victim:SetShadowColor(0, 0, 0, 0.9)
+banner.victim:SetShadowOffset(1, -1)
+banner.victim:SetPoint("TOP", divider, "BOTTOM", 0, -5)
+banner.victim:SetTextColor(unpack(VICTIM_COLOR))
 
 local elapsed = 0
 banner:SetScript("OnUpdate", function(self, dt)
