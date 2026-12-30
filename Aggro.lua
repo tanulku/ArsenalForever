@@ -849,7 +849,7 @@ local triggerUnit, triggerName, triggerLevel, triggerRadius, triggerDist, trigge
 -- Secret mob names (restricted nameplate units) can't be compared or concatenated,
 -- but FontString:SetText may still render them. Keep the raw value + a plain flag
 -- so we never boolean-test the secret itself.
-local triggerNameRaw, triggerNameSecret = nil, false
+local triggerNameRaw, triggerNameSecret, triggerNameSeq = nil, false, 0
 local FALLBACK_NAME = "Hostile mob"
 
 local function SafeUnitName(unit)
@@ -895,6 +895,7 @@ local function HasTarget()
 end
 
 local lastVigDanger, lastVigCaution, lastSoftAlpha, lastBarAlpha = -1, -1, -1, -1
+local lastBarName, lastBarNameSeq, lastBarDistRound, lastBarRadRound, lastBarExact
 
 local function AlphaChanged(newVal, oldVal)
   if newVal == oldVal then return false end
@@ -930,6 +931,7 @@ local function SetSoftAlpha(a)
 end
 
 local function ShowBarSample()
+  lastBarName, lastBarNameSeq, lastBarDistRound, lastBarRadRound, lastBarExact = nil, nil, nil, nil, nil
   local opacity = Clamp((ns.db and tonumber(ns.db.aggroOpacity)) or 0.70, 0.20, 1.00)
   barName:SetText("Aggro proximity bar")
   barDist:SetText("23 / 20 yd")
@@ -949,6 +951,7 @@ local function ClearBarNow()
     ShowBarSample()
     return
   end
+  lastBarName, lastBarNameSeq, lastBarDistRound, lastBarRadRound, lastBarExact = nil, nil, nil, nil, nil
   curBarFill, curBarAlpha = 0, 0
   bar:SetValue(0)
   if lastBarAlpha ~= 0 then
@@ -1015,6 +1018,7 @@ local function ScanThreats()
   if bestUnit and (bestLevel > 0 or bestFill > 0) then
     triggerUnit = bestUnit
     triggerName, triggerNameRaw, triggerNameSecret = DisplayUnitName(bestUnit)
+    triggerNameSeq = triggerNameSeq + 1
     triggerLevel = bestLevel
     triggerRadius = bestRadius
     triggerDist = bestDist
@@ -1046,8 +1050,6 @@ local function StopUpdate()
   StopAnim()
 end
 
-local lastBarName, lastBarDistRound, lastBarRadRound, lastBarExact
-
 local function OnScanTick()
   if testMode > 0 then
     EnsureAnim()
@@ -1076,7 +1078,7 @@ local function OnUpdate(_, elapsed)
 
   local desiredLevel, desiredFill = 0, 0
   local dName, dDist, dRadius, dExact = nil, nil, nil, false
-  local dNameRaw, dNameSecret = nil, false
+  local dNameRaw, dNameSecret, dNameSeq = nil, false, 0
 
   if testMode > 0 then
     local t = now - testStart
@@ -1115,7 +1117,7 @@ local function OnUpdate(_, elapsed)
     desiredLevel = targetLevel
     desiredFill = targetFill
     dName = triggerName
-    dNameRaw, dNameSecret = triggerNameRaw, triggerNameSecret
+    dNameRaw, dNameSecret, dNameSeq = triggerNameRaw, triggerNameSecret, triggerNameSeq
     dDist = triggerDist
     dRadius = triggerRadius
     dExact = targetExact
@@ -1178,7 +1180,7 @@ local function OnUpdate(_, elapsed)
   local barActive = false
   if useBar then
     if testMode == 0 and unlocked and desiredFill == 0 and desiredLevel == 0 then
-      lastBarName, lastBarDistRound, lastBarRadRound, lastBarExact = nil, nil, nil, nil
+      lastBarName, lastBarNameSeq, lastBarDistRound, lastBarRadRound, lastBarExact = nil, nil, nil, nil, nil
       ShowBarSample()
     else
       local barAlphaGoal = 0
@@ -1190,10 +1192,16 @@ local function OnUpdate(_, elapsed)
           barAlphaGoal = opacity
         end
         PaintBar(desiredLevel)
-        local nameKey = dNameSecret and dNameRaw or dName
-        if (dName or dNameSecret) and nameKey ~= lastBarName then
-          lastBarName = nameKey
-          SetBarNameText(barName, dName, dNameRaw, dNameSecret)
+        if dNameSecret then
+          if dNameSeq ~= lastBarNameSeq then
+            lastBarName = nil
+            lastBarNameSeq = dNameSeq
+            SetBarNameText(barName, dName, dNameRaw, true)
+          end
+        elseif dName and dName ~= lastBarName then
+          lastBarName = dName
+          lastBarNameSeq = nil
+          SetBarNameText(barName, dName, nil, false)
         end
         if dDist and dRadius then
           local dr = math.floor(dDist + 0.5)
@@ -1225,7 +1233,7 @@ local function OnUpdate(_, elapsed)
       end
     end
   elseif curBarAlpha > 0 or barHolder:IsShown() then
-    lastBarName, lastBarDistRound, lastBarRadRound, lastBarExact = nil, nil, nil, nil
+    lastBarName, lastBarNameSeq, lastBarDistRound, lastBarRadRound, lastBarExact = nil, nil, nil, nil, nil
     ClearBarNow()
   end
 
