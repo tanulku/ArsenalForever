@@ -233,11 +233,9 @@ end
 
 function GD:GetPlayerSkills()
   if skillCache then return skillCache end
-  local mining, herb = nil, nil
-
   -- Priority 1: C_SkillInfo.GetSkillLineInfoByID
-  mining = ReadSkillByID(MINING_SKILL_ID)
-  herb = ReadSkillByID(HERB_SKILL_ID)
+  local mining = ReadSkillByID(MINING_SKILL_ID)
+  local herb = ReadSkillByID(HERB_SKILL_ID)
 
   -- Priority 2: GetProfessions / GetProfessionInfo
   if (mining == nil or herb == nil) and GetProfessions and GetProfessionInfo then
@@ -698,7 +696,7 @@ function GD:UpdateNodeReq(mapKey, nodeName, reqSkill)
   local idx = skillIndexByMap[mapKey]
   local nameIdx = nameIndexByMap[mapKey]
   if not idx or not nameIdx or idx.total ~= #bucket then
-    idx, nameIdx = BuildMapSkillIndex(mapKey, bucket)
+    _, nameIdx = BuildMapSkillIndex(mapKey, bucket)
   end
 
   local changed = false

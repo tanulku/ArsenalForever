@@ -118,9 +118,9 @@ end
 -- plain: { {range, inRange}, ... } for checks without a minimum range.
 -- mins:  { {min, max, inRange}, ... } for spells with a minimum range.
 -- Returns lo (largest range it is past, 0 if none) and hi (smallest range it is within, or nil).
-function R.Bracket(plain, mins)
+function R.Bracket(plainList, minList)
   local lo, hi = 0, nil
-  for _, c in ipairs(plain) do
+  for _, c in ipairs(plainList) do
     if c[2] then
       if not hi or c[1] < hi then hi = c[1] end
     elseif c[1] > lo then
@@ -130,13 +130,13 @@ function R.Bracket(plain, mins)
   -- Checks that measure slightly differently can disagree at an edge: trust the "in" answers.
   if hi and lo >= hi then
     lo = 0
-    for _, c in ipairs(plain) do
+    for _, c in ipairs(plainList) do
       if not c[2] and c[1] < hi and c[1] > lo then lo = c[1] end
     end
   end
   -- Twice, because one min-range answer can settle another.
   for _ = 1, 2 do
-    for _, m in ipairs(mins or {}) do
+    for _, m in ipairs(minList or {}) do
       local mn, mx, v = m[1], m[2], m[3]
       if v then
         if mn > lo and (not hi or mn < hi) then lo = mn end

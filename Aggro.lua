@@ -273,7 +273,7 @@ local scanNilSteps = {}
 local function CheckStep(step, unit)
   local items = step.items
   if items and not scanNilSteps[step] and C_Item and C_Item.IsItemInRange then
-    local sawSecret, sawErr = false, false
+    local sawErr = false
     for i = 1, #items do
       local id = items[i]
       local ok, raw = pcall(C_Item.IsItemInRange, id, unit)
@@ -282,7 +282,6 @@ local function CheckStep(step, unit)
         break
       end
       if issecret(raw) then
-        sawSecret = true
         lastSecret = true
         return "secret"
       end
@@ -292,7 +291,7 @@ local function CheckStep(step, unit)
         return v
       end
     end
-    if not sawSecret and not sawErr then
+    if not sawErr then
       scanNilSteps[step] = true
     end
   end

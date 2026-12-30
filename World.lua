@@ -969,19 +969,19 @@ function W.HoverKind(lines)
       end
     end
   end
-  local kind = W.Kind(name)
-  if kind == "chest" then
+  local nodeKind = W.Kind(name)
+  if nodeKind == "chest" then
     for i = 2, #lines do
       local text = lines[i].leftText
       if type(text) == "string" and not issecret(text) and IsRedColor(lines[i].leftColor) then
         local lower = text:lower()
         if lower:find("locked", 1, true) or lower:find("requires", 1, true) then
-          return kind, true, name
+          return nodeKind, true, name
         end
       end
     end
   end
-  return kind, false, name
+  return nodeKind, false, name
 end
 
 local function WorldCursorLines()

@@ -204,7 +204,8 @@ function P:Reset()
     end
   end
 
-  local _, classToken = UnitClass and UnitClass("player")
+  local _, classToken
+  if UnitClass then _, classToken = UnitClass("player") end
   if classToken == "HUNTER" then
     local attacks = (ns.Range and ns.Range.attacks) or {}
     local hasMin = false

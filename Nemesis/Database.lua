@@ -149,7 +149,8 @@ function Ledger:FindByName(text, synthetic)
   local base = q:match("^([^%-]+)%-") or q
   local function MatchRec(rec)
     if not rec then return false end
-    local n = (not rec.synthetic == not synthetic) and rec.name and rec.name:lower()
+    local sameSynthetic = (rec.synthetic and true or false) == (synthetic and true or false)
+    local n = sameSynthetic and rec.name and rec.name:lower()
     local full = rec.realm and rec.realm ~= "" and n and (n .. "-" .. rec.realm:lower()) or nil
     local spaced = rec.realm and rec.realm ~= "" and n and (n .. " " .. rec.realm:lower()) or nil
     return rec.key:lower() == q or q == full or q == spaced or (n == q) or (n == base and not full)

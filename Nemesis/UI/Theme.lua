@@ -351,9 +351,9 @@ function UI.Choice(parent, width, options, get, set)
   local ok, dd = pcall(CreateFrame, "DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
   if ok and dd and dd.SetupMenu then
     dd:SetWidth(width)
-    dd:SetupMenu(function(_, root)
+    dd:SetupMenu(function(_, rootDesc)
       for _, o in ipairs(Opts()) do
-        root:CreateRadio(o.text, function() return get() == o.value end, function() set(o.value) end)
+        rootDesc:CreateRadio(o.text, function() return get() == o.value end, function() set(o.value) end)
       end
     end)
     -- Updates displayed text when selection changes; regenerates menu when requested.

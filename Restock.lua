@@ -604,12 +604,10 @@ local function MoveAmmoToSpecialtyBag(itemID, wantedSub, cachedAmmoBags, cachedR
   if not pickupFn then return end
 
   local maxBag = MaxBagIndex()
-  local isSpec = {}
   local skipSource = {}
   local dstBags = {}
   if cachedAmmoBags and cachedAmmoBags[wantedSub] and cachedAmmoBags[wantedSub].bags then
     for _, bag in ipairs(cachedAmmoBags[wantedSub].bags) do
-      isSpec[bag] = true
       skipSource[bag] = true
       dstBags[#dstBags + 1] = bag
     end
@@ -623,7 +621,6 @@ local function MoveAmmoToSpecialtyBag(itemID, wantedSub, cachedAmmoBags, cachedR
       local _, bt = FreeBagSlots(bag)
       local ammoSub, _, isReagent = ClassifyBag(bag, bt)
       if ammoSub == wantedSub then
-        isSpec[bag] = true
         skipSource[bag] = true
         dstBags[#dstBags + 1] = bag
       elseif isReagent then

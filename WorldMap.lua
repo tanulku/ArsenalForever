@@ -98,7 +98,6 @@ local activeFloor = 1
 local instanceBossKills = {}
 local lastInstanceKey = nil
 local currentInstanceDungeonId = nil
-local lastSubzone = nil
 
 local RenderActiveDungeon
 local RenderActiveCave
@@ -1611,7 +1610,7 @@ end
 
 function F.OpenAddNodeAtCursor()
   if not (win and mapCanvas and win:IsShown()) then return end
-  local mapKey = nil
+  local mapKey
   if viewMode == "cave" and activeCave then
     mapKey = "cave:" .. activeCave.id .. ":" .. activeCaveFloor
   elseif viewMode == "world" and viewingMapID then
@@ -1821,7 +1820,7 @@ local function RenderTiles(mapID)
   for r = 0, rows - 1 do
     for c = 0, cols - 1 do
       local entry = textures[r * cols + c + 1]
-      local file = nil
+      local file
       if type(entry) == "table" then
         file = entry.fileDataID or entry.file
       else
@@ -2692,7 +2691,6 @@ local function CheckInstanceContext(forceSwitch, refreshOnly)
   local instType, instName, instID = CurrentInstanceInfo()
   local inInst = IsDungeonOrRaid(instType)
   local sub = CurrentSubzone()
-  lastSubzone = sub
 
   if not inInst then
     currentInstanceDungeonId = nil
@@ -3596,7 +3594,6 @@ function F.OnMapEvent(_, event, arg1, arg2, _, _, arg5)
   elseif event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" then
     if viewMode == "dungeon" and activeDungeon and currentInstanceDungeonId == activeDungeon.id then
       local sub = CurrentSubzone()
-      lastSubzone = sub
       SyncDungeonFloorFromSubzone(activeDungeon, sub)
       return
     end

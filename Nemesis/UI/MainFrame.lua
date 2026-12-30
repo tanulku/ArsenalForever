@@ -3,7 +3,7 @@
 local ADDON, root = ...
 local ns = root.Nemesis
 local L = ns.L
-local UI, Theme = ns.UI, ns.Theme
+local UI = ns.UI
 
 local Main = {}
 ns.Main = Main
@@ -173,11 +173,11 @@ function Main:Mount(parent)
   searchLabel:SetText(L["Search:"])
   local search = UI.EditBox(holder, 146, 22, 40)
   search:SetPoint("LEFT", searchLabel, "RIGHT", 6, 0)
-  search:SetScript("OnTextChanged", function(self)
-    state.search = ns.Trim(self:GetText()):lower()
+  search:SetScript("OnTextChanged", function(eb)
+    state.search = ns.Trim(eb:GetText()):lower()
     ns:Throttle("main-refresh", 0.2, function() Main:Refresh() end)
   end)
-  search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  search:SetScript("OnEnterPressed", function(eb) eb:ClearFocus() end)
 
   local sortLabel = UI.Text(holder, 12, "LIGHT_TEXT")
   sortLabel:SetPoint("LEFT", search, "RIGHT", 10, 0)

@@ -4,7 +4,7 @@ local ADDON, root = ...
 local ns = root.Nemesis
 local L = ns.L
 local C = ns.Const
-local UI, Theme = ns.UI, ns.Theme
+local UI = ns.UI
 
 StaticPopupDialogs["ARSENALFOREVER_NEMESIS_REMOVE"] = {
   text = L["Remove %s from your Nemesis Ledger?\nAll rivalry history with them will be lost."],
