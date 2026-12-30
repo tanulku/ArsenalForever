@@ -1,6 +1,6 @@
 # Arsenal Forever
 
-**Version:** `1.4.5` (Release)  
+**Version:** `1.4.6` (Release)  
 **Target Client:** World of Warcraft Forever (`Interface: 16001`)  
 **Author:** tanulku  
 **License:** MIT (see [LICENSE](LICENSE))  
