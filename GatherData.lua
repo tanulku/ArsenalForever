@@ -696,7 +696,7 @@ function GD:UpdateNodeReq(mapKey, nodeName, reqSkill)
   local idx = skillIndexByMap[mapKey]
   local nameIdx = nameIndexByMap[mapKey]
   if not idx or not nameIdx or idx.total ~= #bucket then
-    _, nameIdx = BuildMapSkillIndex(mapKey, bucket)
+    nameIdx = select(2, BuildMapSkillIndex(mapKey, bucket))
   end
 
   local changed = false
