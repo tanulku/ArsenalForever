@@ -15,3 +15,9 @@ jobs:
         uses: lunarmodules/luacheck@v1.2.0
         with:
           args: --no-color --codes .
+
+      - name: Install Lua 5.1
+        run: sudo apt-get update && sudo apt-get install -y lua5.1
+
+      - name: Run unit tests
+        run: lua5.1 tests/run.lua
